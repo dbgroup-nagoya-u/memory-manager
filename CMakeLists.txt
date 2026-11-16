@@ -28,7 +28,7 @@ if(NOT TARGET dbgroup::${PROJECT_NAME})
   FetchContent_Declare(
     cpp-utility
     GIT_REPOSITORY "https://github.com/dbgroup-nagoya-u/cpp-utility"
-    GIT_TAG "32551c6d394e986508c4f4594d2c8cd3bd947132" # v0.19.0
+    GIT_TAG "097928cece0ec53b873fffb2c0df3ef005887ec8" # v0.21.0
   )
   FetchContent_MakeAvailable(cpp-utility)
 
