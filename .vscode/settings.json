@@ -31,6 +31,7 @@
     "**/.hg": true,
     "**/CVS": true,
     "**/.DS_Store": true,
+    "**/.cache": true,
     "**/build/vscode/*.*": true,
     "**/build/vscode/bin": true,
     "**/build/vscode/CMakeFiles": true,
