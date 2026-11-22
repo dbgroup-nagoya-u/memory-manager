@@ -212,6 +212,35 @@ class MappingTableFixture : public testing::Test
     table_->Store(pid, nullptr);
   }
 
+  void
+  VerifyCASWithTypedPages(  //
+      const bool use_cas_weak)
+  {
+    const uint64_t old_page{};
+    const uint64_t new_page{};
+    const auto pid = table_->ReservePageID();
+    table_->Store(pid, &old_page);
+
+    auto cas = [&](const uint64_t*& expected, const uint64_t* desired) {
+      return use_cas_weak ? table_->CAS(pid, expected, desired)
+                          : table_->CASStrong(pid, expected, desired);
+    };
+
+    // a failed CAS writes back the current page
+    const uint64_t* expected = &new_page;
+    EXPECT_FALSE(cas(expected, &new_page));
+    EXPECT_EQ(expected, &old_page);
+
+    // a successful CAS installs a desired page (retry for spurious failures)
+    while (!cas(expected, &new_page)) {
+      EXPECT_EQ(expected, &old_page);
+    }
+    EXPECT_EQ(table_->Load<const uint64_t>(pid), &new_page);
+
+    // the destructor must not release the local pages
+    table_->Store(pid, nullptr);
+  }
+
   /*##########################################################################*
    * Internal member variables
    *##########################################################################*/
@@ -255,6 +284,16 @@ TEST_F(MappingTableFixture, CASUpdateStoredPageAtomically)
 TEST_F(MappingTableFixture, CASStrongUpdateStoredPageAtomically)
 {  //
   VerifyCAS(!kUseCASWeak);
+}
+
+TEST_F(MappingTableFixture, CASWithTypedPagesUpdateExpectedPageOnFailure)
+{  //
+  VerifyCASWithTypedPages(kUseCASWeak);
+}
+
+TEST_F(MappingTableFixture, CASStrongWithTypedPagesUpdateExpectedPageOnFailure)
+{  //
+  VerifyCASWithTypedPages(!kUseCASWeak);
 }
 
 TEST_F(MappingTableFixture, GetMemoryUsageReturnUsageOfReservedSpaces)

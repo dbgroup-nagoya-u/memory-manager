@@ -166,28 +166,6 @@ MappingTable::Store(  //
   cell.store(const_cast<void*>(page), kRelease);
 }
 
-auto
-MappingTable::CAS(  //
-    const uint64_t pid,
-    void*& expected,
-    const void* const desired)  //
-    -> bool
-{
-  auto& cell = GetCell(pid);
-  return cell.compare_exchange_weak(expected, const_cast<void*>(desired), kRelease, kAcquire);
-}
-
-auto
-MappingTable::CASStrong(  //
-    const uint64_t pid,
-    void*& expected,
-    const void* const desired)  //
-    -> bool
-{
-  auto& cell = GetCell(pid);
-  return cell.compare_exchange_strong(expected, const_cast<void*>(desired), kRelease, kAcquire);
-}
-
 /*############################################################################*
  * Internal utilities
  *############################################################################*/

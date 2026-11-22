@@ -264,36 +264,61 @@ class alignas(kVMPageSize) MappingTable
       const void* page);
 
   /**
-   * @brief Compare-and-swap given pages on the slot of a given page ID.
+   * @brief Compare-and-swap given pages on the slot of a given page ID (allowing spurious
+   * failures).
    *
+   * @tparam T A class of pages (deduced from `expected`).
    * @param pid A target page ID.
    * @param[in,out] expected An contained page.
    * @param desired A page to be stored.
    * @retval true if CAS succeeds.
    * @retval false otherwise.
    * @note This function sets release/acquire fences when the CAS succeeds/fails.
+   * @note If CAS fails, `expected` is updated with the current page.
    */
-  auto CAS(  //
-      uint64_t pid,
-      void*& expected,
-      const void* desired)  //
-      -> bool;
+  template <class T>
+  auto
+  CAS(  //
+      const uint64_t pid,
+      T*& expected,
+      const void* const desired)  //
+      -> bool
+  {
+    auto& cell = GetCell(pid);
+    auto* exp = std::bit_cast<void*>(expected);
+    const auto success =
+        cell.compare_exchange_weak(exp, const_cast<void*>(desired), kRelease, kAcquire);
+    expected = std::bit_cast<T*>(exp);  // `exp` is not modified if CAS succeeds
+    return success;
+  }
 
   /**
    * @brief Compare-and-swap given pages on the slot of a given page ID.
    *
+   * @tparam T A class of pages (deduced from `expected`).
    * @param pid A target page ID.
    * @param[in,out] expected An contained page.
    * @param desired A page to be stored.
    * @retval true if CAS succeeds.
    * @retval false otherwise.
    * @note This function sets release/acquire fences when the CAS succeeds/fails.
+   * @note If CAS fails, `expected` is updated with the current page.
    */
-  auto CASStrong(  //
-      uint64_t pid,
-      void*& expected,
-      const void* desired)  //
-      -> bool;
+  template <class T>
+  auto
+  CASStrong(  //
+      const uint64_t pid,
+      T*& expected,
+      const void* const desired)  //
+      -> bool
+  {
+    auto& cell = GetCell(pid);
+    auto* exp = std::bit_cast<void*>(expected);
+    const auto success =
+        cell.compare_exchange_strong(exp, const_cast<void*>(desired), kRelease, kAcquire);
+    expected = std::bit_cast<T*>(exp);  // `exp` is not modified if CAS succeeds
+    return success;
+  }
 
  private:
   /*##########################################################################*
