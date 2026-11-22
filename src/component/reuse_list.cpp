@@ -111,22 +111,4 @@ end:
   tail_addr->fetch_sub(kCntUnit, kRelease);
 }
 
-auto
-ReuseList::GetPage(                      //
-    std::atomic<ReuseList*>* head_addr)  //
-    -> void*
-{
-  void* page = nullptr;
-  auto* const list = head_addr->load(kRelaxed);
-  auto head = list->head_.load(kRelaxed);
-  if (head < list->tail_.load(kAcquire)) {
-    page = list->pages_[head].load(kAcquire);
-    if (head == kReuseListCapacity - 1) {
-      head_addr->store(list->next_.load(kRelaxed), kRelaxed);
-    }
-    list->head_.store(head + 1, kRelease);
-  }
-  return page;
-}
-
 }  // namespace dbgroup::memory::component

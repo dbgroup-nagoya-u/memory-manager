@@ -259,9 +259,14 @@ class alignas(kVMPageSize) MappingTable
    * @param page A page to be stored.
    * @note This function sets a release fence.
    */
-  void Store(  //
-      uint64_t pid,
-      const void* page);
+  void
+  Store(  //
+      const uint64_t pid,
+      const void* const page)
+  {
+    auto& cell = GetCell(pid);
+    cell.store(const_cast<void*>(page), kRelease);
+  }
 
   /**
    * @brief Compare-and-swap given pages on the slot of a given page ID (allowing spurious
@@ -370,18 +375,43 @@ class alignas(kVMPageSize) MappingTable
    * @return The reference of a corresponding cell.
    * @exception `std::runtime_error` if an invalid page ID is given.
    */
-  auto GetCell(      //
-      uint64_t pid)  //
-      -> std::atomic<void*>&;
+  auto
+  GetCell(                 //
+      const uint64_t pid)  //
+      -> std::atomic<void*>&
+  {
+    if (!IsPageID(pid)) {
+      ThrowInvalidPageID();
+    }
+    return GetCellUnchecked(pid);
+  }
 
   /**
    * @param pid A reserved page ID.
    * @return The reference of a corresponding cell.
    * @note This function does not validate a given page ID.
    */
-  auto GetCellUnchecked(      //
-      uint64_t pid) noexcept  //
-      -> std::atomic<void*>&;
+  auto
+  GetCellUnchecked(                 //
+      const uint64_t pid) noexcept  //
+      -> std::atomic<void*>&
+  {
+    const auto sheet_id = (pid >> kSheetShift) & kIDMask;
+    const auto row_id = (pid >> kRowShift) & kIDMask;
+    const auto col_id = pid & kIDMask;
+    auto* const sheet = sheets_[sheet_id].load(kAcquire);
+    auto* const row = sheet->rows[row_id].load(kAcquire);
+    return row->cols[col_id];
+  }
+
+  /**
+   * @brief Throw an exception for an invalid page ID.
+   *
+   * @exception `std::runtime_error` always.
+   * @note This function is separated from `GetCell` to keep it small for inlining.
+   */
+  [[noreturn]]
+  static void ThrowInvalidPageID();
 
   /**
    * @param cur_id A page ID (or the counter value) in a row.

@@ -154,47 +154,13 @@ MappingTable::GetMemoryUsage() const  //
 }
 
 /*############################################################################*
- * Public APIs for modifying table contents
- *############################################################################*/
-
-void
-MappingTable::Store(  //
-    const uint64_t pid,
-    const void* const page)
-{
-  auto& cell = GetCell(pid);
-  cell.store(const_cast<void*>(page), kRelease);
-}
-
-/*############################################################################*
  * Internal utilities
  *############################################################################*/
 
-auto
-MappingTable::GetCell(   //
-    const uint64_t pid)  //
-    -> std::atomic<void*>&
+void
+MappingTable::ThrowInvalidPageID()
 {
-  const auto sheet_id = (pid >> kSheetShift) & kIDMask;
-  const auto row_id = (pid >> kRowShift) & kIDMask;
-  const auto col_id = pid & kIDMask;
-  if ((pid & kLPIDFlag) == 0 || sheet_id >= kSheetNum || row_id >= kRowNum || col_id >= kColNum) {
-    throw std::runtime_error{"The process accessed the invalid page ID."};
-  }
-  return GetCellUnchecked(pid);
-}
-
-auto
-MappingTable::GetCellUnchecked(   //
-    const uint64_t pid) noexcept  //
-    -> std::atomic<void*>&
-{
-  const auto sheet_id = (pid >> kSheetShift) & kIDMask;
-  const auto row_id = (pid >> kRowShift) & kIDMask;
-  const auto col_id = pid & kIDMask;
-  auto* const sheet = sheets_[sheet_id].load(kAcquire);
-  auto* const row = sheet->rows[row_id].load(kAcquire);
-  return row->cols[col_id];
+  throw std::runtime_error{"The process accessed the invalid page ID."};
 }
 
 auto

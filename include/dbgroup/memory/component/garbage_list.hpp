@@ -70,10 +70,22 @@ class alignas(kVMPageSize) GarbageList
    * @param epoch An epoch when garbage is added.
    * @param garbage A new garbage instance.
    */
-  static void AddGarbage(  //
+  static void
+  AddGarbage(  //
       std::atomic<GarbageList*>* tail_addr,
-      Serial64_t epoch,
-      void* garbage);
+      const Serial64_t epoch,
+      void* const garbage)
+  {
+    auto* const list = tail_addr->load(kAcquire);
+    const auto tail = list->tail_.load(kRelaxed);
+    list->garbage_[tail] = {epoch, garbage};
+    if (tail >= kGarbageListCapacity - 1) {
+      auto* const next = new GarbageList{};
+      tail_addr->store(next, kRelease);
+      list->next_.store(next, kRelease);
+    }
+    list->tail_.store(tail + 1, kRelease);
+  }
 
   /*##########################################################################*
    * Public APIs for cleaners

@@ -93,9 +93,23 @@ class alignas(kVMPageSize) ReuseList
    * @retval A memory page if exist.
    * @retval nullptr otherwise.
    */
-  static auto GetPage(                     //
-      std::atomic<ReuseList*>* head_addr)  //
-      -> void*;
+  static auto
+  GetPage(                                       //
+      std::atomic<ReuseList*>* const head_addr)  //
+      -> void*
+  {
+    void* page = nullptr;
+    auto* const list = head_addr->load(kRelaxed);
+    auto head = list->head_.load(kRelaxed);
+    if (head < list->tail_.load(kAcquire)) {
+      page = list->pages_[head].load(kAcquire);
+      if (head == kReuseListCapacity - 1) {
+        head_addr->store(list->next_.load(kRelaxed), kRelaxed);
+      }
+      list->head_.store(head + 1, kRelease);
+    }
+    return page;
+  }
 
   /*##########################################################################*
    * Public APIs for destruction
