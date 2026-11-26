@@ -21,11 +21,8 @@
 #include <atomic>
 #include <chrono>
 #include <cstddef>
-#include <iostream>
 #include <memory>
 #include <random>
-#include <stdexcept>
-#include <string>
 #include <thread>
 #include <tuple>
 #include <type_traits>
@@ -48,6 +45,44 @@
 
 namespace dbgroup::memory
 {
+namespace component
+{
+/*############################################################################*
+ * Internal utilities for error handling
+ *############################################################################*/
+
+/**
+ * @brief Throw an exception for an illegal page size.
+ *
+ * @param page_size The given page size.
+ * @exception `std::runtime_error` always.
+ * @note This function is defined out of line to keep callers small for inlining.
+ */
+[[noreturn]]
+void ThrowIllegalPageSize(  //
+    size_t page_size);
+
+/**
+ * @brief Output a warning for an illegal page size.
+ *
+ * @param page_size The given page size.
+ * @note This function is defined out of line to keep callers small for inlining.
+ */
+void WarnIllegalPageSize(  //
+    size_t page_size);
+
+/**
+ * @brief Throw an exception for a thread ID exceeding the maximum number of
+ * threads at construction.
+ *
+ * @exception `std::out_of_range` always.
+ * @note This function is defined out of line to keep callers small for inlining.
+ */
+[[noreturn]]
+void ThrowThreadIDOutOfRange();
+
+}  // namespace component
+
 /**
  * @brief A class for managing garbage collection.
  *
@@ -175,7 +210,7 @@ class EpochBasedGC
       const void* const garbage_ptr)
   {
     auto* const ptr = const_cast<void*>(garbage_ptr);
-    GetGarbageList<Target>()->AddGarbage(epoch_manager_.GetCurrentEpoch(), ptr);
+    GetGarbageList<Target>(GetThreadID())->AddGarbage(epoch_manager_.GetCurrentEpoch(), ptr);
   }
 
   /**
@@ -193,42 +228,42 @@ class EpochBasedGC
       const size_t page_size)
   {
     const auto epoch = epoch_manager_.GetCurrentEpoch();
+    const auto id = GetThreadID();
     switch (page_size) {
       case k512: {
-        GetGarbageList<Page512>()->AddGarbage(epoch, const_cast<void*>(garbage_ptr));
+        GetGarbageList<Page512>(id)->AddGarbage(epoch, const_cast<void*>(garbage_ptr));
         break;
       }
       case k1Ki: {
-        GetGarbageList<Page1Ki>()->AddGarbage(epoch, const_cast<void*>(garbage_ptr));
+        GetGarbageList<Page1Ki>(id)->AddGarbage(epoch, const_cast<void*>(garbage_ptr));
         break;
       }
       case k2Ki: {
-        GetGarbageList<Page2Ki>()->AddGarbage(epoch, const_cast<void*>(garbage_ptr));
+        GetGarbageList<Page2Ki>(id)->AddGarbage(epoch, const_cast<void*>(garbage_ptr));
         break;
       }
       case k4Ki: {
-        GetGarbageList<Page4Ki>()->AddGarbage(epoch, const_cast<void*>(garbage_ptr));
+        GetGarbageList<Page4Ki>(id)->AddGarbage(epoch, const_cast<void*>(garbage_ptr));
         break;
       }
       case k8Ki: {
-        GetGarbageList<Page8Ki>()->AddGarbage(epoch, const_cast<void*>(garbage_ptr));
+        GetGarbageList<Page8Ki>(id)->AddGarbage(epoch, const_cast<void*>(garbage_ptr));
         break;
       }
       case k16Ki: {
-        GetGarbageList<Page16Ki>()->AddGarbage(epoch, const_cast<void*>(garbage_ptr));
+        GetGarbageList<Page16Ki>(id)->AddGarbage(epoch, const_cast<void*>(garbage_ptr));
         break;
       }
       case k32Ki: {
-        GetGarbageList<Page32Ki>()->AddGarbage(epoch, const_cast<void*>(garbage_ptr));
+        GetGarbageList<Page32Ki>(id)->AddGarbage(epoch, const_cast<void*>(garbage_ptr));
         break;
       }
       case k64Ki: {
-        GetGarbageList<Page64Ki>()->AddGarbage(epoch, const_cast<void*>(garbage_ptr));
+        GetGarbageList<Page64Ki>(id)->AddGarbage(epoch, const_cast<void*>(garbage_ptr));
         break;
       }
       default:
-        const auto& err = "The illegal page size " + std::to_string(page_size) + " was given.";
-        throw std::runtime_error{err};
+        component::ThrowIllegalPageSize(page_size);
     }
   }
 
@@ -248,7 +283,7 @@ class EpochBasedGC
       -> void*
   {
     static_assert(Target::kReusePages);
-    return GetGarbageList<Target>()->GetPageIfPossible();
+    return GetGarbageList<Target>(GetThreadID())->GetPageIfPossible();
   }
 
   /**
@@ -265,26 +300,26 @@ class EpochBasedGC
       const size_t page_size)  //
       -> void*
   {
+    const auto id = GetThreadID();
     switch (page_size) {
       case k512:
-        return GetGarbageList<Page512>()->GetPageIfPossible();
+        return GetGarbageList<Page512>(id)->GetPageIfPossible();
       case k1Ki:
-        return GetGarbageList<Page1Ki>()->GetPageIfPossible();
+        return GetGarbageList<Page1Ki>(id)->GetPageIfPossible();
       case k2Ki:
-        return GetGarbageList<Page2Ki>()->GetPageIfPossible();
+        return GetGarbageList<Page2Ki>(id)->GetPageIfPossible();
       case k4Ki:
-        return GetGarbageList<Page4Ki>()->GetPageIfPossible();
+        return GetGarbageList<Page4Ki>(id)->GetPageIfPossible();
       case k8Ki:
-        return GetGarbageList<Page8Ki>()->GetPageIfPossible();
+        return GetGarbageList<Page8Ki>(id)->GetPageIfPossible();
       case k16Ki:
-        return GetGarbageList<Page16Ki>()->GetPageIfPossible();
+        return GetGarbageList<Page16Ki>(id)->GetPageIfPossible();
       case k32Ki:
-        return GetGarbageList<Page32Ki>()->GetPageIfPossible();
+        return GetGarbageList<Page32Ki>(id)->GetPageIfPossible();
       case k64Ki:
-        return GetGarbageList<Page64Ki>()->GetPageIfPossible();
+        return GetGarbageList<Page64Ki>(id)->GetPageIfPossible();
       default:
-        std::cerr << "[WARN] The illegal page size " << std::to_string(page_size)
-                  << " was given.\n";
+        component::WarnIllegalPageSize(page_size);
         return nullptr;
     }
   }
@@ -420,24 +455,35 @@ class EpochBasedGC
    *##########################################################################*/
 
   /**
-   * @tparam Target A class for representing target garbage.
-   * @return A garbage list for a given target class.
+   * @return The ID of the current thread.
    * @exception `std::out_of_range` if the ID of the current thread is not less than
    * the maximum number of threads when this GC was constructed.
+   */
+  [[nodiscard]]
+  auto
+  GetThreadID() const  //
+      -> size_t
+  {
+    // the maximum number of threads may be increased after construction
+    const auto id = IDManager::GetThreadID();
+    if (id >= thread_num_) [[unlikely]] {
+      component::ThrowThreadIDOutOfRange();
+    }
+    return id;
+  }
+
+  /**
+   * @tparam Target A class for representing target garbage.
+   * @param id The ID of the current thread.
+   * @return A garbage list for a given target class.
    */
   template <class Target>
   [[nodiscard]]
   auto
-  GetGarbageList()
+  GetGarbageList(  //
+      const size_t id) noexcept
   {
     using ListsPtr = std::unique_ptr<GarbageList<Target>[]>;
-
-    // the maximum number of threads may be increased after construction
-    const auto id = IDManager::GetThreadID();
-    if (id >= thread_num_) [[unlikely]] {
-      throw std::out_of_range{
-          "EpochBasedGC: The thread ID exceeded the maximum number of threads at construction."};
-    }
     return &(std::get<ListsPtr>(garbage_lists_)[id]);
   }
 

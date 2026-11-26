@@ -28,7 +28,7 @@ if(NOT TARGET dbgroup::${PROJECT_NAME})
   FetchContent_Declare(
     cpp-utility
     GIT_REPOSITORY "https://github.com/dbgroup-nagoya-u/cpp-utility"
-    GIT_TAG "097928cece0ec53b873fffb2c0df3ef005887ec8" # v0.21.0
+    GIT_TAG "1af183c8c00cdd8d83faf8faa217d83880631c72" # v0.2x.0
   )
   FetchContent_MakeAvailable(cpp-utility)
 
@@ -39,6 +39,7 @@ if(NOT TARGET dbgroup::${PROJECT_NAME})
   add_library(${PROJECT_NAME} STATIC
     "${CMAKE_CURRENT_SOURCE_DIR}/src/component/mapping_table_base.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/component/reuse_list.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/epoch_based_gc.cpp"
   )
   add_library(dbgroup::${PROJECT_NAME} ALIAS ${PROJECT_NAME})
   target_compile_features(${PROJECT_NAME} PUBLIC
