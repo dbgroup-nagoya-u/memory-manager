@@ -137,6 +137,17 @@ class alignas(kVMPageSize) MappingTableBase
   }
 
   /**
+   * @return The size of pages stored in this table.
+   */
+  [[nodiscard]]
+  constexpr auto
+  GetPageSize() const noexcept  //
+      -> size_t
+  {
+    return page_size_;
+  }
+
+  /**
    * @return A reserved page ID.
    * @note This function reuses a deleted page ID if possible, and the slot of
    * the returned page ID always contains `nullptr`.
@@ -472,6 +483,9 @@ class alignas(kVMPageSize) MappingTableBase
 
   /// @brief An atomic counter for incrementing page IDs.
   std::atomic_uint64_t cnt_{};
+
+  /// @brief The size of pages stored in this table.
+  size_t page_size_{};
 
   /// @brief The alignment of stored pages.
   std::align_val_t page_align_{};

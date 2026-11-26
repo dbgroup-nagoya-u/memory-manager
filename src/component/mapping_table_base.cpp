@@ -46,7 +46,8 @@ namespace dbgroup::memory::component
 MappingTableBase::MappingTableBase(  //
     const size_t page_size,
     std::shared_ptr<void> gc)
-    : page_align_{GetAlignValOnVirtualPages(page_size)}
+    : page_size_{page_size}
+    , page_align_{GetAlignValOnVirtualPages(page_size)}
     , gc_{std::move(gc)}
 {
   if (!gc_) {
