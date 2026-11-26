@@ -22,6 +22,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <type_traits>
 #include <utility>
 
 // our libraries
@@ -100,6 +101,39 @@ struct PageIDTarget {
   /// @brief Release garbage instances immediately.
   static constexpr bool kReusePages = false;
 };
+
+/**
+ * @brief A type function for adding `PageIDTarget` to garbage collectors.
+ *
+ * @tparam GC A class of garbage collectors (or their builders) with variadic
+ * target classes (e.g., `EpochBasedGC<Targets...>`).
+ */
+template <class GC>
+struct AddPageIDTarget;
+
+/**
+ * @brief A type function for adding `PageIDTarget` to garbage collectors.
+ *
+ * @tparam GCTemplate A class template of garbage collectors (or their builders).
+ * @tparam Targets Target classes of garbage collectors.
+ * @note This function does not add `PageIDTarget` if `Targets` contains it.
+ */
+template <template <class...> class GCTemplate, class... Targets>
+struct AddPageIDTarget<GCTemplate<Targets...>> {
+  /// @brief A class of garbage collectors (or their builders) containing `PageIDTarget`.
+  using type = std::conditional_t<(std::is_same_v<Targets, PageIDTarget> || ...),
+                                  GCTemplate<Targets...>,
+                                  GCTemplate<Targets..., PageIDTarget>>;
+};
+
+/**
+ * @brief An alias for adding `PageIDTarget` to garbage collectors.
+ *
+ * @tparam GC A class of garbage collectors (or their builders) with variadic
+ * target classes (e.g., `EpochBasedGC<Targets...>`).
+ */
+template <class GC>
+using AddPageIDTarget_t = typename AddPageIDTarget<GC>::type;
 
 /*############################################################################*
  * Mapping tables

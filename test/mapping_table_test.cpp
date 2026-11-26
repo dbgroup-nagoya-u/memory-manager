@@ -30,6 +30,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <type_traits>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -53,6 +54,7 @@
 
 // local sources
 #include "dbgroup/memory/epoch_based_gc.hpp"
+#include "dbgroup/memory/utility.hpp"
 
 namespace dbgroup::memory::test
 {
@@ -62,6 +64,15 @@ namespace dbgroup::memory::test
 
 using GC = EpochBasedGC<PageIDTarget>;
 using Table = MappingTable<GC>;
+
+/*############################################################################*
+ * Global classes
+ *############################################################################*/
+
+/// @brief A garbage target for other components sharing a garbage collector.
+struct AnotherTarget : public DefaultTarget {
+  using T = uint64_t;
+};
 
 /*############################################################################*
  * Global constants
@@ -463,6 +474,31 @@ TEST_F(MappingTableFixture, ReserveAndDeletePageIDsWithMultiThreadsKeepIDsUnique
     t.join();
   }
   table_.reset();  // the table owns the GC, so it reuses all the deleted page IDs
+}
+
+TEST_F(MappingTableFixture, AddPageIDTargetAppendTargetOnlyIfAbsent)
+{
+  static_assert(std::is_same_v<AddPageIDTarget_t<EpochBasedGC<>>, EpochBasedGC<PageIDTarget>>);
+  static_assert(std::is_same_v<AddPageIDTarget_t<EpochBasedGC<AnotherTarget>>,
+                               EpochBasedGC<AnotherTarget, PageIDTarget>>);
+  static_assert(std::is_same_v<AddPageIDTarget_t<EpochBasedGC<PageIDTarget, AnotherTarget>>,
+                               EpochBasedGC<PageIDTarget, AnotherTarget>>);
+  static_assert(std::is_same_v<AddPageIDTarget_t<Builder<AnotherTarget>>,
+                               Builder<AnotherTarget, PageIDTarget>>);
+}
+
+TEST_F(MappingTableFixture, DeletePageIDWithGCSharedByOtherTargetsReuseIDs)
+{
+  using SharedGC = AddPageIDTarget_t<EpochBasedGC<AnotherTarget>>;
+  std::shared_ptr<SharedGC> gc =
+      AddPageIDTarget_t<Builder<AnotherTarget>>{}.SetGCInterval(kGCInterval).Build();
+  auto table = std::make_unique<MappingTable<SharedGC>>(kPageSize, gc);
+  gc->AddGarbage<AnotherTarget>(new uint64_t{0});  // garbage of another component
+
+  const auto pid = table->ReservePageID();
+  table->DeletePageID(pid);
+  gc.reset();     // the table becomes the last owner
+  table.reset();  // the destructor recycles the page ID and releases the garbage
 }
 
 TEST_F(MappingTableFixture, ConstructorWithoutGCThrowInvalidArgument)
