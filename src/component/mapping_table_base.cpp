@@ -15,13 +15,15 @@
  */
 
 // the corresponding header
-#include "dbgroup/memory/mapping_table.hpp"
+#include "dbgroup/memory/component/mapping_table_base.hpp"
 
 // C++ standard libraries
 #include <atomic>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <iostream>
+#include <memory>
 #include <mutex>
 #include <new>
 #include <stdexcept>
@@ -35,16 +37,21 @@
 // local sources
 #include "dbgroup/memory/utility.hpp"
 
-namespace dbgroup::memory
+namespace dbgroup::memory::component
 {
 /*############################################################################*
  * Public constructors destructors
  *############################################################################*/
 
-MappingTable::MappingTable(  //
-    const size_t page_size)
+MappingTableBase::MappingTableBase(  //
+    const size_t page_size,
+    std::shared_ptr<void> gc)
     : page_align_{GetAlignValOnVirtualPages(page_size)}
+    , gc_{std::move(gc)}
 {
+  if (!gc_) {
+    throw std::invalid_argument{"The mapping table requires a garbage collector."};
+  }
   auto* const row = new (Allocate<Row>()) Row{};
   auto* const sheet = new (Allocate<Sheet>()) Sheet{};
   sheet->rows[0].store(row, kRelaxed);
@@ -52,8 +59,19 @@ MappingTable::MappingTable(  //
   cnt_.store(kLPIDFlag, kRelaxed);
 }
 
-MappingTable::~MappingTable()
+MappingTableBase::~MappingTableBase()
 {
+  // if this table is the last owner, the collector recycles all the deleted page IDs here
+  const auto is_last_owner = gc_.use_count() == 1;
+  gc_.reset();
+  if (!is_last_owner) {
+    // the collector may recycle deleted page IDs via their slots and the free list later
+    std::cerr << "[memory_manager] WARNING: a mapping table was destroyed while others own its "
+                 "garbage collector, so the table leaks its pages and internal arrays.\n";
+    [[maybe_unused]] auto* const leaked_list = free_list_.release();
+    return;
+  }
+
   // clear the slots linking reusable page IDs
   for (auto pid = free_list_->head; pid;) {
     auto& cell = GetCellUnchecked(pid);
@@ -83,18 +101,18 @@ MappingTable::~MappingTable()
  *############################################################################*/
 
 auto
-MappingTable::ReservePageID()  //
+MappingTableBase::ReservePageID()  //
     -> uint64_t
 {
   // reuse a deleted page ID without waiting for other threads
-  if (free_num_.load(kRelaxed) > 0 && free_list_->mtx.try_lock()) {
+  if (free_list_->num.load(kRelaxed) > 0 && free_list_->mtx.try_lock()) {
     const std::lock_guard guard{free_list_->mtx, std::adopt_lock};
     const auto pid = free_list_->head;
     if (pid) {
       auto& cell = GetCellUnchecked(pid);
       free_list_->head = std::bit_cast<uint64_t>(cell.load(kRelaxed));
       cell.store(nullptr, kRelaxed);
-      free_num_.store(free_num_.load(kRelaxed) - 1, kRelaxed);
+      free_list_->num.store(free_list_->num.load(kRelaxed) - 1, kRelaxed);
       return pid;
     }
   }
@@ -126,7 +144,7 @@ MappingTable::ReservePageID()  //
 }
 
 auto
-MappingTable::GetMemoryUsage() const  //
+MappingTableBase::GetMemoryUsage() const  //
     -> std::pair<size_t, size_t>
 {
   const auto id = cnt_.load(kAcquire);
@@ -146,7 +164,8 @@ MappingTable::GetMemoryUsage() const  //
   }
 
   // the actual usage consists of a header and pointers to sheets, rows, and pages
-  const auto id_num = (tab_id * kRowNum + row_id) * kColNum + col_id - free_num_.load(kRelaxed);
+  const auto id_num =
+      (tab_id * kRowNum + row_id) * kColNum + col_id - free_list_->num.load(kRelaxed);
   const auto reserved = (1 + sheet_num + row_num) * kVMPageSize;
   const auto used = kCacheLineSize + (sheet_num + row_num + id_num) * kWordSize;
 
@@ -158,13 +177,13 @@ MappingTable::GetMemoryUsage() const  //
  *############################################################################*/
 
 void
-MappingTable::ThrowInvalidPageID()
+MappingTableBase::ThrowInvalidPageID()
 {
   throw std::runtime_error{"The process accessed the invalid page ID."};
 }
 
 auto
-MappingTable::HasNextRow(                  //
+MappingTableBase::HasNextRow(              //
     const uint64_t cur_id) const noexcept  //
     -> bool
 {
@@ -176,8 +195,8 @@ MappingTable::HasNextRow(                  //
 }
 
 auto
-MappingTable::AllocateNextRow(  //
-    const uint64_t cur_id)      //
+MappingTableBase::AllocateNextRow(  //
+    const uint64_t cur_id)          //
     -> bool
 {
   const auto next_id = GetNextRowID(cur_id);
@@ -209,8 +228,8 @@ MappingTable::AllocateNextRow(  //
 }
 
 auto
-MappingTable::AdvanceToNextRow(    //
-    const uint64_t overflowed_id)  //
+MappingTableBase::AdvanceToNextRow(  //
+    const uint64_t overflowed_id)    //
     -> bool
 {
   if (!AllocateNextRow(overflowed_id)) return false;
@@ -220,7 +239,7 @@ MappingTable::AdvanceToNextRow(    //
 }
 
 auto
-MappingTable::WaitForNextRow(      //
+MappingTableBase::WaitForNextRow(  //
     const uint64_t overflowed_id)  //
     -> uint64_t
 {
@@ -238,25 +257,30 @@ MappingTable::WaitForNextRow(      //
   }
 }
 
-void
-MappingTable::RecyclePageID(  //
-    const uint64_t pid)
+auto
+MappingTableBase::GetCellForDeletion(  //
+    const uint64_t pid)                //
+    -> std::atomic<void*>&
 {
-  auto& cell = GetCellUnchecked(pid);
-
-  const std::lock_guard guard{free_list_->mtx};
-  cell.store(std::bit_cast<void*>(free_list_->head), kRelaxed);
-  free_list_->head = pid;
-  free_num_.store(free_num_.load(kRelaxed) + 1, kRelaxed);
+  if (!IsPageID(pid) || pid >= cnt_.load(kAcquire)) {
+    throw std::runtime_error{"The process tried to delete the invalid page ID."};
+  }
+  return GetCellUnchecked(pid);
 }
 
 /*############################################################################*
- * Public classes for garbage collection
+ * Free lists of page IDs
  *############################################################################*/
 
-MappingTable::PageIDGarbage::~PageIDGarbage()
-{  //
-  table->RecyclePageID(pid);
+void
+PageIDFreeList::Push(  //
+    std::atomic<void*>& cell,
+    const uint64_t pid)
+{
+  const std::lock_guard guard{mtx};
+  cell.store(std::bit_cast<void*>(head), kRelaxed);
+  head = pid;
+  num.store(num.load(kRelaxed) + 1, kRelaxed);
 }
 
-}  // namespace dbgroup::memory
+}  // namespace dbgroup::memory::component

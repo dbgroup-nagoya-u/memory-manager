@@ -28,6 +28,7 @@
 #include <memory>
 #include <new>
 #include <stdexcept>
+#include <string>
 #include <thread>
 #include <unordered_set>
 #include <utility>
@@ -35,6 +36,16 @@
 
 // external libraries
 #include <gtest/gtest.h>
+#if defined(__SANITIZE_ADDRESS__)
+#define MEMORY_MANAGER_TEST_USE_LSAN
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define MEMORY_MANAGER_TEST_USE_LSAN
+#endif
+#endif
+#ifdef MEMORY_MANAGER_TEST_USE_LSAN
+#include <sanitizer/lsan_interface.h>
+#endif
 
 // our libraries
 #include <dbgroup/constants.hpp>
@@ -46,11 +57,17 @@
 namespace dbgroup::memory::test
 {
 /*############################################################################*
+ * Global type aliases
+ *############################################################################*/
+
+using GC = EpochBasedGC<PageIDTarget>;
+using Table = MappingTable<GC>;
+
+/*############################################################################*
  * Global constants
  *############################################################################*/
 
-constexpr size_t kOverSheetCapacity =
-    static_cast<size_t>(MappingTable::kColNum * MappingTable::kRowNum * 1.1);
+constexpr size_t kOverSheetCapacity = static_cast<size_t>(Table::kColNum * Table::kRowNum * 1.1);
 constexpr size_t kThreadNum = DBGROUP_TEST_THREAD_NUM;
 constexpr size_t kPageSize = k4Ki;
 constexpr size_t kGCInterval = 1;
@@ -77,7 +94,7 @@ class MappingTableFixture : public testing::Test
   void
   SetUp() override
   {
-    table_ = std::make_unique<MappingTable>(kPageSize);
+    table_ = std::make_unique<Table>(kPageSize, BuildGC());
   }
 
   void
@@ -89,6 +106,13 @@ class MappingTableFixture : public testing::Test
    * Utility functions
    *##########################################################################*/
 
+  static auto
+  BuildGC()  //
+      -> std::shared_ptr<GC>
+  {
+    return Builder<PageIDTarget>{}.SetGCInterval(kGCInterval).Build();
+  }
+
   auto
   GetPageIDs(               //
       const size_t id_num)  //
@@ -99,7 +123,7 @@ class MappingTableFixture : public testing::Test
 
     for (size_t i = 0; i < id_num; ++i) {
       const auto pid = table_->ReservePageID();
-      EXPECT_TRUE(MappingTable::IsPageID(pid));
+      EXPECT_TRUE(Table::IsPageID(pid));
       EXPECT_EQ(table_->Load(pid), nullptr);
       table_->Store(pid, std::bit_cast<void*>(pid));
       ids.emplace_back(pid);
@@ -245,7 +269,7 @@ class MappingTableFixture : public testing::Test
    * Internal member variables
    *##########################################################################*/
 
-  std::unique_ptr<MappingTable> table_{nullptr};
+  std::unique_ptr<Table> table_{nullptr};
 };
 
 /*############################################################################*
@@ -254,7 +278,7 @@ class MappingTableFixture : public testing::Test
 
 TEST_F(MappingTableFixture, ReservePageIDsInRowReturnUniqueIDs)
 {
-  auto&& ids = GetPageIDs(MappingTable::kColNum - 1);
+  auto&& ids = GetPageIDs(Table::kColNum - 1);
   VerifyPageIDs(ids);
 }
 
@@ -266,7 +290,7 @@ TEST_F(MappingTableFixture, ReservePageIDsOverSheetsReturnUniqueIDs)
 
 TEST_F(MappingTableFixture, ReservePageIDsInRowWithMultiThreadsReturnUniqueIDs)
 {
-  auto&& ids = GetPageIDsWithMultiThreads((MappingTable::kColNum / kThreadNum) - 1);
+  auto&& ids = GetPageIDsWithMultiThreads((Table::kColNum / kThreadNum) - 1);
   VerifyPageIDs(ids);
 }
 
@@ -298,8 +322,8 @@ TEST_F(MappingTableFixture, CASStrongWithTypedPagesUpdateExpectedPageOnFailure)
 
 TEST_F(MappingTableFixture, GetMemoryUsageReturnUsageOfReservedSpaces)
 {
-  constexpr size_t kColNum = MappingTable::kColNum;
-  constexpr size_t kRowNum = MappingTable::kRowNum;
+  constexpr size_t kColNum = Table::kColNum;
+  constexpr size_t kRowNum = Table::kRowNum;
   constexpr size_t kIDsInSheet = kColNum * kRowNum;
 
   size_t reserved_num = 0;
@@ -312,7 +336,7 @@ TEST_F(MappingTableFixture, GetMemoryUsageReturnUsageOfReservedSpaces)
     // the next row (and sheet) is allocated in advance after kPreallocColID
     auto row_num = reserved_num / kColNum + 1;
     auto sheet_num = (row_num - 1) / kRowNum + 1;
-    if (reserved_num % kColNum > MappingTable::kPreallocColID) {
+    if (reserved_num % kColNum > Table::kPreallocColID) {
       ++row_num;
       if ((row_num - 1) % kRowNum == 0) ++sheet_num;
     }
@@ -327,11 +351,11 @@ TEST_F(MappingTableFixture, GetMemoryUsageReturnUsageOfReservedSpaces)
 TEST_F(MappingTableFixture, ReservePageIDReturnSequentialIDsAcrossRowsAndSheets)
 {
   for (size_t i = 0; i < kOverSheetCapacity; ++i) {
-    const auto sheet_id = i / (MappingTable::kColNum * MappingTable::kRowNum);
-    const auto row_id = (i / MappingTable::kColNum) % MappingTable::kRowNum;
-    const auto col_id = i % MappingTable::kColNum;
-    const auto expected = MappingTable::kLPIDFlag | (sheet_id << MappingTable::kSheetShift)
-                          | (row_id << MappingTable::kRowShift) | col_id;
+    const auto sheet_id = i / (Table::kColNum * Table::kRowNum);
+    const auto row_id = (i / Table::kColNum) % Table::kRowNum;
+    const auto col_id = i % Table::kColNum;
+    const auto expected =
+        Table::kLPIDFlag | (sheet_id << Table::kSheetShift) | (row_id << Table::kRowShift) | col_id;
     ASSERT_EQ(table_->ReservePageID(), expected);
   }
 }
@@ -341,7 +365,7 @@ TEST_F(MappingTableFixture, DestructorReleaseStoredPagesWithTheirAlignment)
   constexpr size_t kOddPageSize = 3000;  // not a power of two
   constexpr size_t kPageNum = 8;
   for (const auto page_size : {k512, k1Ki, k2Ki, k4Ki, k8Ki, k16Ki, k32Ki, k64Ki, kOddPageSize}) {
-    auto table = std::make_unique<MappingTable>(page_size);
+    auto table = std::make_unique<Table>(page_size, BuildGC());
     for (size_t i = 0; i < kPageNum; ++i) {
       const auto pid = table->ReservePageID();
       table->Store(pid, ::operator new(page_size, GetAlignValOnVirtualPages(page_size)));
@@ -354,7 +378,6 @@ TEST_F(MappingTableFixture, DestructorReleaseStoredPagesWithTheirAlignment)
 TEST_F(MappingTableFixture, DeletePageIDReuseIDsAfterGC)
 {
   constexpr size_t kIDNum = 1000;
-  auto gc = Builder<MappingTable::PageIDTarget>{}.SetGCInterval(kGCInterval).Build();
 
   std::unordered_set<uint64_t> deleted{};
   for (size_t i = 0; i < kIDNum; ++i) {
@@ -364,7 +387,7 @@ TEST_F(MappingTableFixture, DeletePageIDReuseIDsAfterGC)
   }
   const auto [used, reserved] = table_->GetMemoryUsage();
   for (const auto pid : deleted) {
-    table_->DeletePageID(pid, *gc);
+    table_->DeletePageID(pid);
   }
   ASSERT_TRUE(WaitForUsage(used - kIDNum * kWordSize));
 
@@ -381,7 +404,6 @@ TEST_F(MappingTableFixture, DeletePageIDReuseIDsAfterGC)
 TEST_F(MappingTableFixture, DeletePageIDDeferReuseWhileGuarded)
 {
   constexpr size_t kWaitIntervalNum = 10;
-  auto gc = Builder<MappingTable::PageIDTarget>{}.SetGCInterval(kGCInterval).Build();
   const auto pid = table_->ReservePageID();
   auto* page = std::bit_cast<void*>(pid);  // a dummy page
   table_->Store(pid, page);
@@ -389,8 +411,8 @@ TEST_F(MappingTableFixture, DeletePageIDDeferReuseWhileGuarded)
 
   {
     // a thread holding the old epoch can still read the page
-    const auto guard = gc->CreateEpochGuard();
-    table_->DeletePageID(pid, *gc);
+    const auto guard = table_->GetGC()->CreateEpochGuard();
+    table_->DeletePageID(pid);
     std::this_thread::sleep_for(std::chrono::milliseconds{kGCInterval * kWaitIntervalNum});
     EXPECT_EQ(table_->Load(pid), page);
     EXPECT_EQ(table_->GetMemoryUsage().first, used);
@@ -403,31 +425,29 @@ TEST_F(MappingTableFixture, DeletePageIDDeferReuseWhileGuarded)
 
 TEST_F(MappingTableFixture, DeletePageIDWithInvalidIDsThrowRuntimeError)
 {
-  auto gc = Builder<MappingTable::PageIDTarget>{}.SetGCInterval(kGCInterval).Build();
   const auto pid = table_->ReservePageID();
-  EXPECT_THROW(table_->DeletePageID(0, *gc), std::runtime_error);        // not a page ID
-  EXPECT_THROW(table_->DeletePageID(pid + 1, *gc), std::runtime_error);  // not reserved
+  EXPECT_THROW(table_->DeletePageID(0), std::runtime_error);        // not a page ID
+  EXPECT_THROW(table_->DeletePageID(pid + 1), std::runtime_error);  // not reserved
 }
 
 TEST_F(MappingTableFixture, ReserveAndDeletePageIDsWithMultiThreadsKeepIDsUnique)
 {
   constexpr size_t kRepeatNum = 1E4;
   constexpr size_t kMaxIDNum = kThreadNum * kRepeatNum;
-  static_assert(kMaxIDNum < MappingTable::kColNum * MappingTable::kRowNum);
-  auto gc = Builder<MappingTable::PageIDTarget>{}.SetGCInterval(kGCInterval).Build();
+  static_assert(kMaxIDNum < Table::kColNum * Table::kRowNum);
 
   // flags for checking that each living page ID is reserved by only one thread
   std::vector<std::atomic_bool> in_use(kMaxIDNum);
-  constexpr uint64_t kIDMask = (1UL << MappingTable::kRowShift) - 1;
+  constexpr uint64_t kIDMask = (1UL << Table::kRowShift) - 1;
   auto to_index = [](const uint64_t pid) {
-    return ((pid >> MappingTable::kRowShift) & kIDMask) * MappingTable::kColNum + (pid & kIDMask);
+    return ((pid >> Table::kRowShift) & kIDMask) * Table::kColNum + (pid & kIDMask);
   };
 
   std::vector<std::thread> threads{};
   for (size_t i = 0; i < kThreadNum; ++i) {
     threads.emplace_back([&]() {
       for (size_t j = 0; j < kRepeatNum; ++j) {
-        const auto guard = gc->CreateEpochGuard();
+        const auto guard = table_->GetGC()->CreateEpochGuard();
         const auto pid = table_->ReservePageID();
         ASSERT_LT(to_index(pid), kMaxIDNum);
         EXPECT_FALSE(in_use[to_index(pid)].exchange(true, std::memory_order_relaxed));
@@ -435,14 +455,46 @@ TEST_F(MappingTableFixture, ReserveAndDeletePageIDsWithMultiThreadsKeepIDsUnique
         table_->Store(pid, std::bit_cast<void*>(pid));  // a dummy page
 
         in_use[to_index(pid)].store(false, std::memory_order_relaxed);
-        table_->DeletePageID(pid, *gc);
+        table_->DeletePageID(pid);
       }
     });
   }
   for (auto&& t : threads) {
     t.join();
   }
-  gc.reset();  // reuse all the deleted page IDs
+  table_.reset();  // the table owns the GC, so it reuses all the deleted page IDs
+}
+
+TEST_F(MappingTableFixture, ConstructorWithoutGCThrowInvalidArgument)
+{
+  EXPECT_THROW(Table(kPageSize, nullptr), std::invalid_argument);
+}
+
+TEST_F(MappingTableFixture, DestructorWithSharedGCLeakTableAndKeepIDsReusable)
+{
+#ifdef MEMORY_MANAGER_TEST_USE_LSAN
+  // the table intentionally leaks its internal arrays
+  const __lsan::ScopedDisabler disabler{};
+#endif
+  constexpr size_t kIDNum = 1000;
+  std::shared_ptr<GC> gc = BuildGC();
+  auto table = std::make_unique<Table>(kPageSize, gc);
+  {
+    // defer recycling the deleted page IDs until the table is destroyed
+    const auto guard = gc->CreateEpochGuard();
+    for (size_t i = 0; i < kIDNum; ++i) {
+      const auto pid = table->ReservePageID();
+      table->Store(pid, std::bit_cast<void*>(pid));  // dummy pages
+      table->DeletePageID(pid);
+    }
+
+    testing::internal::CaptureStderr();
+    table.reset();
+    EXPECT_NE(testing::internal::GetCapturedStderr().find("WARNING"), std::string::npos);
+  }
+
+  // address sanitizers detect accesses to the destroyed table
+  gc.reset();
 }
 
 }  // namespace dbgroup::memory::test
