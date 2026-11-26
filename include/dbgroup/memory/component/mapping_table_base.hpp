@@ -126,8 +126,8 @@ class alignas(kVMPageSize) MappingTableBase
    */
   [[nodiscard]]
   static constexpr auto
-  IsPageID(                //
-      const uint64_t pid)  //
+  IsPageID(                         //
+      const uint64_t pid) noexcept  //
       -> bool
   {
     const auto sheet_id = (pid >> kSheetShift) & kIDMask;
@@ -163,7 +163,7 @@ class alignas(kVMPageSize) MappingTableBase
    * actual usage excludes unused slots in reserved spaces.
    */
   [[nodiscard]]
-  auto GetMemoryUsage() const  //
+  auto GetMemoryUsage() const noexcept  //
       -> std::pair<size_t, size_t>;
 
   /*##########################################################################*
@@ -412,8 +412,8 @@ class alignas(kVMPageSize) MappingTableBase
    */
   [[nodiscard]]
   static constexpr auto
-  GetNextRowID(               //
-      const uint64_t cur_id)  //
+  GetNextRowID(                        //
+      const uint64_t cur_id) noexcept  //
       -> uint64_t
   {
     auto next_id = (cur_id + kRowUnit) & ~kIDMask;

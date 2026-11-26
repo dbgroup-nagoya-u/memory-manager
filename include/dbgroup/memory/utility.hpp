@@ -172,7 +172,7 @@ Allocate(                           //
 template <class T = void>
 inline void
 Release(  //
-    const void* const ptr)
+    const void* const ptr) noexcept
 {
   if constexpr (std::is_same_v<T, void>) {
     ::operator delete(const_cast<void*>(ptr));

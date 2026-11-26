@@ -183,7 +183,7 @@ class alignas(kVMPageSize) GarbageList
    */
   static void
   DestroyLists(  //
-      GarbageList* list)
+      GarbageList* list) noexcept
   {
     while (list) {
       auto* const next = list->next_.load(kAcquire);

@@ -145,7 +145,7 @@ MappingTableBase::ReservePageID()  //
 }
 
 auto
-MappingTableBase::GetMemoryUsage() const  //
+MappingTableBase::GetMemoryUsage() const noexcept  //
     -> std::pair<size_t, size_t>
 {
   const auto id = cnt_.load(kAcquire);

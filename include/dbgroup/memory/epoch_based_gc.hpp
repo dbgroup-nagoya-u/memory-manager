@@ -120,7 +120,7 @@ class EpochBasedGC
    */
   template <class Target>
   static constexpr auto
-  HasTarget()  //
+  HasTarget() noexcept  //
       -> bool
   {
     return (std::is_same_v<Target, GCTargets> || ...);
@@ -569,8 +569,8 @@ class Builder
    * @return Oneself.
    */
   constexpr auto
-  SetGCInterval(                    //
-      const size_t gc_interval_ms)  //
+  SetGCInterval(                             //
+      const size_t gc_interval_ms) noexcept  //
       -> Builder&
   {
     gc_interval_ = gc_interval_ms;
@@ -582,8 +582,8 @@ class Builder
    * @return Oneself.
    */
   constexpr auto
-  SetGCThreadNum(                  //
-      const size_t gc_thread_num)  //
+  SetGCThreadNum(                           //
+      const size_t gc_thread_num) noexcept  //
       -> Builder&
   {
     gc_thread_num_ = gc_thread_num;
@@ -595,8 +595,8 @@ class Builder
    * @return Oneself.
    */
   constexpr auto
-  SetReusablePageNum(               //
-      const size_t reuse_capacity)  //
+  SetReusablePageNum(                        //
+      const size_t reuse_capacity) noexcept  //
       -> Builder&
   {
     reuse_capacity_ = reuse_capacity;

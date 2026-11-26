@@ -117,7 +117,7 @@ class alignas(kCacheLineSize) ListHolder
    * @retval nullptr otherwise.
    */
   auto
-  GetPageIfPossible()  //
+  GetPageIfPossible() noexcept  //
       -> void*
   {
     return ReuseList::GetPage(&cl_rlist_);

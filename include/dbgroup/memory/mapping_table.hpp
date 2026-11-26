@@ -56,7 +56,7 @@ struct PageIDGarbage {
   PageIDGarbage(  //
       component::PageIDFreeList* free_list,
       std::atomic<void*>* cell,
-      uint64_t pid)
+      uint64_t pid) noexcept
       : free_list{free_list}
       , cell{cell}
       , pid{pid}
