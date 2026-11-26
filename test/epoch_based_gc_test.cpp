@@ -92,6 +92,12 @@ class EpochBasedGCFixture : public ::testing::Test
   {
     static_assert(EpochBasedGC_t::HasTarget<SharedPtrTarget>());
     static_assert(!EpochBasedGC_t::HasTarget<void>());
+    static_assert(!EpochBasedGC<>::HasTarget<SharedPtrTarget>());
+
+    struct OtherTarget : public DefaultTarget {
+    };
+    static_assert(EpochBasedGC<OtherTarget, SharedPtrTarget>::HasTarget<SharedPtrTarget>());
+    static_assert(!EpochBasedGC<OtherTarget, SharedPtrTarget>::HasTarget<void>());
   }
 
   void
