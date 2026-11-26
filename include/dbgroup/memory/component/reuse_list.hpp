@@ -103,7 +103,7 @@ class alignas(kVMPageSize) ReuseList
     auto head = list->head_.load(kRelaxed);
     if (head < list->tail_.load(kAcquire)) {
       page = list->pages_[head].load(kAcquire);
-      if (head == kReuseListCapacity - 1) {
+      if (head == kReuseListCapacity - 1) [[unlikely]] {
         head_addr->store(list->next_.load(kRelaxed), kRelaxed);
       }
       list->head_.store(head + 1, kRelease);

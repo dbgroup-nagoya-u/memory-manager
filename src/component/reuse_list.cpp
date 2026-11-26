@@ -42,7 +42,9 @@ ReuseList::AddPages(  //
     const size_t zero_fill_size)
 {
   auto uptr = tail_addr->load(kAcquire);
-  if (!tail_addr->compare_exchange_strong(uptr, uptr + kCntUnit, kAcquire, kRelaxed)) return;
+  if (!tail_addr->compare_exchange_strong(uptr, uptr + kCntUnit, kAcquire, kRelaxed)) [[unlikely]] {
+    return;
+  }
 
   auto* list = std::bit_cast<ReuseList*>(uptr & kPtrMask);
   auto tail = list->tail_.load(kRelaxed);
@@ -51,7 +53,7 @@ ReuseList::AddPages(  //
     // add reusable pages
     auto& dest = list->pages_[tail];
     auto* cur_page = dest.load(kRelaxed);
-    if (!cur_page) {
+    if (!cur_page) [[likely]] {
       auto* const page = pages.back();
       if (zero_fill_size > 0) {
         std::memset(page, 0, zero_fill_size);
@@ -60,11 +62,13 @@ ReuseList::AddPages(  //
         pages.pop_back();
       }
     }
-    if (list->tail_.load(kRelaxed) != tail) goto end;
+    if (list->tail_.load(kRelaxed) != tail) [[unlikely]] {
+      goto end;
+    }
 
     // if the list has free space, only update header
     const auto next_tail = tail + 1;
-    if (next_tail < kReuseListCapacity) {
+    if (next_tail < kReuseListCapacity) [[likely]] {
       if (!list->tail_.compare_exchange_strong(tail, next_tail, kRelease)) goto end;
       tail = next_tail;
       continue;

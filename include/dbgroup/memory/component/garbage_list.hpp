@@ -79,7 +79,7 @@ class alignas(kVMPageSize) GarbageList
     auto* const list = tail_addr->load(kAcquire);
     const auto tail = list->tail_.load(kRelaxed);
     list->garbage_[tail] = {epoch, garbage};
-    if (tail >= kGarbageListCapacity - 1) {
+    if (tail >= kGarbageListCapacity - 1) [[unlikely]] {
       auto* const next = new GarbageList{};
       tail_addr->store(next, kRelease);
       list->next_.store(next, kRelease);
@@ -113,7 +113,8 @@ class alignas(kVMPageSize) GarbageList
     uint64_t tail;
 
     auto uptr = head_addr->load(kAcquire);
-    if (!head_addr->compare_exchange_strong(uptr, uptr + kCntUnit, kAcquire, kRelaxed)) {
+    if (!head_addr->compare_exchange_strong(uptr, uptr + kCntUnit, kAcquire, kRelaxed))
+        [[unlikely]] {
       return false;  // the thread cannot read this list, so work pessimistically
     }
 
@@ -131,7 +132,9 @@ class alignas(kVMPageSize) GarbageList
           ++new_head;
         }
         if (new_head == head) break;
-        if (!list->head_.compare_exchange_strong(head, new_head, kRelaxed, kRelaxed)) goto end;
+        if (!list->head_.compare_exchange_strong(head, new_head, kRelaxed, kRelaxed)) [[unlikely]] {
+          goto end;
+        }
         for (; head < new_head; ++head) {
           auto* const page = list->garbage_[head].ptr;
           if constexpr (!std::is_same_v<T, void>) {

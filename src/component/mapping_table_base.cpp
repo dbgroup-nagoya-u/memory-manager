@@ -121,7 +121,7 @@ MappingTableBase::ReservePageID()  //
   auto cur_id = cnt_.load(kRelaxed);
   while (true) {
     const auto col_id = cur_id & kIDMask;
-    if (col_id >= kColNum) {
+    if (col_id >= kColNum) [[unlikely]] {
       cur_id = WaitForNextRow(cur_id);
       continue;
     }
@@ -134,9 +134,9 @@ MappingTableBase::ReservePageID()  //
       continue;
     }
 
-    if (col_id == kPreallocColID) {
+    if (col_id == kPreallocColID) [[unlikely]] {
       AllocateNextRow(cur_id);  // prepare the next row in advance
-    } else if (is_last && next_id == cur_id + kColUnit) {
+    } else if (is_last && next_id == cur_id + kColUnit) [[unlikely]] {
       // the next row has not been prepared in time (or this table becomes full)
       static_cast<void>(AdvanceToNextRow(next_id));
     }
@@ -245,7 +245,7 @@ MappingTableBase::WaitForNextRow(  //
     -> uint64_t
 {
   for (size_t i = 0; true; ++i) {
-    if (i >= kMaxYieldNum) {
+    if (i >= kMaxYieldNum) [[unlikely]] {
       // the thread moving the counter may be stalled
       if (!AdvanceToNextRow(overflowed_id)) {
         throw std::runtime_error{"The mapping table has no space."};
@@ -263,7 +263,7 @@ MappingTableBase::GetCellForDeletion(  //
     const uint64_t pid)                //
     -> std::atomic<void*>&
 {
-  if (!IsPageID(pid) || pid >= cnt_.load(kAcquire)) {
+  if (!IsPageID(pid) || pid >= cnt_.load(kAcquire)) [[unlikely]] {
     throw std::runtime_error{"The process tried to delete the invalid page ID."};
   }
   return GetCellUnchecked(pid);

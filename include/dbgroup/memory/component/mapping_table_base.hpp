@@ -372,7 +372,7 @@ class alignas(kVMPageSize) MappingTableBase
       const uint64_t pid)  //
       -> std::atomic<void*>&
   {
-    if (!IsPageID(pid)) {
+    if (!IsPageID(pid)) [[unlikely]] {
       ThrowInvalidPageID();
     }
     return GetCellUnchecked(pid);
@@ -417,7 +417,7 @@ class alignas(kVMPageSize) MappingTableBase
       -> uint64_t
   {
     auto next_id = (cur_id + kRowUnit) & ~kIDMask;
-    if (((next_id >> kRowShift) & kIDMask) >= kRowNum) {
+    if (((next_id >> kRowShift) & kIDMask) >= kRowNum) [[unlikely]] {
       next_id = (next_id + kSheetUnit) & ~(kIDMask << kRowShift);
     }
     return next_id;

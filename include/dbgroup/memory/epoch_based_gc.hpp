@@ -262,7 +262,7 @@ class EpochBasedGC
         GetGarbageList<Page64Ki>(id)->AddGarbage(epoch, const_cast<void*>(garbage_ptr));
         break;
       }
-      default:
+      [[unlikely]] default:
         component::ThrowIllegalPageSize(page_size);
     }
   }
@@ -318,7 +318,7 @@ class EpochBasedGC
         return GetGarbageList<Page32Ki>(id)->GetPageIfPossible();
       case k64Ki:
         return GetGarbageList<Page64Ki>(id)->GetPageIfPossible();
-      default:
+      [[unlikely]] default:
         component::WarnIllegalPageSize(page_size);
         return nullptr;
     }
