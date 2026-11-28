@@ -22,6 +22,8 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <iostream>
 #include <memory>
 #include <mutex>
@@ -178,9 +180,13 @@ MappingTableBase::GetMemoryUsage() const noexcept  //
  *############################################################################*/
 
 void
-MappingTableBase::ThrowInvalidPageID()
+MappingTableBase::AbortWithInvalidPageID(  //
+    const char* msg) noexcept
 {
-  throw std::runtime_error{"The process accessed the invalid page ID."};
+  static_cast<void>(std::fputs("[memory_manager] FATAL: ", stderr));
+  static_cast<void>(std::fputs(msg, stderr));
+  static_cast<void>(std::fputs("\n", stderr));
+  std::abort();
 }
 
 auto
@@ -260,11 +266,11 @@ MappingTableBase::WaitForNextRow(  //
 
 auto
 MappingTableBase::GetCellForDeletion(  //
-    const uint64_t pid)                //
+    const uint64_t pid) noexcept       //
     -> std::atomic<void*>&
 {
   if (!IsPageID(pid) || pid >= cnt_.load(kAcquire)) [[unlikely]] {
-    throw std::runtime_error{"The process tried to delete the invalid page ID."};
+    AbortWithInvalidPageID("The process tried to delete an invalid page ID.");
   }
   return GetCellUnchecked(pid);
 }

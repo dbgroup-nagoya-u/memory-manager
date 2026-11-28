@@ -212,7 +212,8 @@ class MappingTable : public component::MappingTableBase
    * @brief Delete a page ID and reuse it after garbage collection.
    *
    * @param pid A page ID to be deleted.
-   * @exception `std::runtime_error` if an invalid page ID is given.
+   * @note This function aborts the process if an invalid (e.g., not reserved)
+   * page ID is given.
    * @note This function does not release the page stored in the slot, so
    * threads detaching the page must release it. Threads must not modify the
    * slot after this function.

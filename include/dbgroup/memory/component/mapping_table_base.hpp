@@ -177,12 +177,13 @@ class alignas(kVMPageSize) MappingTableBase
    * @param pid A target page ID.
    * @return The address of a stored page.
    * @note This function sets a acquire fence.
+   * @note This function aborts the process if an invalid page ID is given.
    */
   template <class T = void>
   [[nodiscard]]
   auto
-  Load(                          //
-      const uint64_t pid) const  //
+  Load(                                   //
+      const uint64_t pid) const noexcept  //
       -> T*
   {
     const auto& cell = const_cast<MappingTableBase*>(this)->GetCell(pid);
@@ -195,11 +196,12 @@ class alignas(kVMPageSize) MappingTableBase
    * @param pid A target page ID.
    * @param page A page to be stored.
    * @note This function sets a release fence.
+   * @note This function aborts the process if an invalid page ID is given.
    */
   void
   Store(  //
       const uint64_t pid,
-      const void* const page)
+      const void* const page) noexcept
   {
     auto& cell = GetCell(pid);
     cell.store(const_cast<void*>(page), kRelease);
@@ -217,13 +219,14 @@ class alignas(kVMPageSize) MappingTableBase
    * @retval false otherwise.
    * @note This function sets release/acquire fences when the CAS succeeds/fails.
    * @note If CAS fails, `expected` is updated with the current page.
+   * @note This function aborts the process if an invalid page ID is given.
    */
   template <class T>
   auto
   CAS(  //
       const uint64_t pid,
       T*& expected,
-      const void* const desired)  //
+      const void* const desired) noexcept  //
       -> bool
   {
     auto& cell = GetCell(pid);
@@ -245,13 +248,14 @@ class alignas(kVMPageSize) MappingTableBase
    * @retval false otherwise.
    * @note This function sets release/acquire fences when the CAS succeeds/fails.
    * @note If CAS fails, `expected` is updated with the current page.
+   * @note This function aborts the process if an invalid page ID is given.
    */
   template <class T>
   auto
   CASStrong(  //
       const uint64_t pid,
       T*& expected,
-      const void* const desired)  //
+      const void* const desired) noexcept  //
       -> bool
   {
     auto& cell = GetCell(pid);
@@ -320,10 +324,11 @@ class alignas(kVMPageSize) MappingTableBase
   /**
    * @param pid A page ID to be deleted.
    * @return The reference of a corresponding cell.
-   * @exception `std::runtime_error` if an invalid page ID is given.
+   * @note This function aborts the process if an invalid (e.g., not reserved)
+   * page ID is given.
    */
-  auto GetCellForDeletion(  //
-      uint64_t pid)         //
+  auto GetCellForDeletion(    //
+      uint64_t pid) noexcept  //
       -> std::atomic<void*>&;
 
  private:
@@ -365,15 +370,15 @@ class alignas(kVMPageSize) MappingTableBase
   /**
    * @param pid A target page ID.
    * @return The reference of a corresponding cell.
-   * @exception `std::runtime_error` if an invalid page ID is given.
+   * @note This function aborts the process if an invalid page ID is given.
    */
   auto
-  GetCell(                 //
-      const uint64_t pid)  //
+  GetCell(                          //
+      const uint64_t pid) noexcept  //
       -> std::atomic<void*>&
   {
     if (!IsPageID(pid)) [[unlikely]] {
-      ThrowInvalidPageID();
+      AbortWithInvalidPageID("The process accessed an invalid page ID.");
     }
     return GetCellUnchecked(pid);
   }
@@ -397,13 +402,17 @@ class alignas(kVMPageSize) MappingTableBase
   }
 
   /**
-   * @brief Throw an exception for an invalid page ID.
+   * @brief Abort the process because of an invalid page ID.
    *
-   * @exception `std::runtime_error` always.
+   * @param msg An error message.
+   * @note An invalid page ID means that the structure using this table has
+   * been broken, so no caller can recover from it. This function aborts the
+   * process instead of throwing an exception to stop where it is detected.
    * @note This function is separated from `GetCell` to keep it small for inlining.
    */
-  [[noreturn]]
-  static void ThrowInvalidPageID();
+  [[noreturn]] [[gnu::cold]]
+  static void AbortWithInvalidPageID(  //
+      const char* msg) noexcept;
 
   /**
    * @param cur_id A page ID (or the counter value) in a row.

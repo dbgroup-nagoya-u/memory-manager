@@ -330,7 +330,7 @@ Our GC also manages pages of common sizes (512B, 1KiB, 2KiB, ..., and 64KiB) wit
 }
 ```
 
-If you give an unsupported size, `AddGarbage` throws `std::runtime_error`, and `GetPageIfPossible` returns `nullptr`.
+If you give an unsupported size, `AddGarbage` and `GetPageIfPossible` abort the process because it means a bug in callers.
 
 ### Release Aligned Pages
 

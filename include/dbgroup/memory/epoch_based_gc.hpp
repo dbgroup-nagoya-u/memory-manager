@@ -52,24 +52,17 @@ namespace component
  *############################################################################*/
 
 /**
- * @brief Throw an exception for an illegal page size.
+ * @brief Abort the process because of an illegal page size.
  *
  * @param page_size The given page size.
- * @exception `std::runtime_error` always.
+ * @note Callers manage pages with fixed sizes, so an illegal page size means a
+ * bug in them, and no caller can recover from it. This function aborts the
+ * process instead of throwing an exception to stop where it is detected.
  * @note This function is defined out of line to keep callers small for inlining.
  */
-[[noreturn]]
-void ThrowIllegalPageSize(  //
-    size_t page_size);
-
-/**
- * @brief Output a warning for an illegal page size.
- *
- * @param page_size The given page size.
- * @note This function is defined out of line to keep callers small for inlining.
- */
-void WarnIllegalPageSize(  //
-    size_t page_size);
+[[noreturn]] [[gnu::cold]]
+void AbortWithIllegalPageSize(  //
+    size_t page_size) noexcept;
 
 /**
  * @brief Throw an exception for a thread ID exceeding the maximum number of
@@ -218,7 +211,7 @@ class EpochBasedGC
    *
    * @param garbage_ptr A pointer to target garbage.
    * @param page_size The size of a garbage page.
-   * @exception `std::runtime_error` if illegal `page_size` is given.
+   * @note This function aborts the process if an illegal `page_size` is given.
    * @exception `std::out_of_range` if the ID of the current thread is not less than
    * the maximum number of threads when this GC was constructed.
    */
@@ -263,7 +256,7 @@ class EpochBasedGC
         break;
       }
       [[unlikely]] default:
-        component::ThrowIllegalPageSize(page_size);
+        component::AbortWithIllegalPageSize(page_size);
     }
   }
 
@@ -292,6 +285,7 @@ class EpochBasedGC
    * @param page_size The size of a garbage page.
    * @retval A memory page filled with zeros if exist.
    * @retval nullptr otherwise.
+   * @note This function aborts the process if an illegal `page_size` is given.
    * @exception `std::out_of_range` if the ID of the current thread is not less than
    * the maximum number of threads when this GC was constructed.
    */
@@ -319,8 +313,7 @@ class EpochBasedGC
       case k64Ki:
         return GetGarbageList<Page64Ki>(id)->GetPageIfPossible();
       [[unlikely]] default:
-        component::WarnIllegalPageSize(page_size);
-        return nullptr;
+        component::AbortWithIllegalPageSize(page_size);
     }
   }
 

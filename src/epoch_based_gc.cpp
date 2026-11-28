@@ -18,10 +18,13 @@
 #include "dbgroup/memory/epoch_based_gc.hpp"
 
 // C++ standard libraries
+#include <array>
+#include <charconv>
 #include <cstddef>
-#include <iostream>
+#include <cstdio>
+#include <cstdlib>
+#include <limits>
 #include <stdexcept>
-#include <string>
 
 namespace dbgroup::memory::component
 {
@@ -30,17 +33,18 @@ namespace dbgroup::memory::component
  *############################################################################*/
 
 void
-ThrowIllegalPageSize(  //
-    const size_t page_size)
+AbortWithIllegalPageSize(  //
+    const size_t page_size) noexcept
 {
-  throw std::runtime_error{"The illegal page size " + std::to_string(page_size) + " was given."};
-}
+  // format the page size without allocation (the zero-filled buffer keeps a null terminator)
+  constexpr size_t kBufSize = std::numeric_limits<size_t>::digits10 + 2;
+  std::array<char, kBufSize> buf{};
+  static_cast<void>(std::to_chars(buf.data(), buf.data() + buf.size() - 1, page_size));
 
-void
-WarnIllegalPageSize(  //
-    const size_t page_size)
-{
-  std::cerr << "[WARN] The illegal page size " << page_size << " was given.\n";
+  static_cast<void>(std::fputs("[memory_manager] FATAL: The illegal page size ", stderr));
+  static_cast<void>(std::fputs(buf.data(), stderr));
+  static_cast<void>(std::fputs(" was given.\n", stderr));
+  std::abort();
 }
 
 void

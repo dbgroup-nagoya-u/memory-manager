@@ -434,11 +434,18 @@ TEST_F(MappingTableFixture, DeletePageIDDeferReuseWhileGuarded)
   EXPECT_EQ(table_->ReservePageID(), pid);
 }
 
-TEST_F(MappingTableFixture, DeletePageIDWithInvalidIDsThrowRuntimeError)
+TEST_F(MappingTableFixture, LoadWithInvalidIDAborts)
 {
+  GTEST_FLAG_SET(death_test_style, "threadsafe");                       // GC threads are running
+  EXPECT_DEATH(static_cast<void>(table_->Load(0)), "invalid page ID");  // not a page ID
+}
+
+TEST_F(MappingTableFixture, DeletePageIDWithInvalidIDsAborts)
+{
+  GTEST_FLAG_SET(death_test_style, "threadsafe");  // GC threads are running
   const auto pid = table_->ReservePageID();
-  EXPECT_THROW(table_->DeletePageID(0), std::runtime_error);        // not a page ID
-  EXPECT_THROW(table_->DeletePageID(pid + 1), std::runtime_error);  // not reserved
+  EXPECT_DEATH(table_->DeletePageID(0), "invalid page ID");        // not a page ID
+  EXPECT_DEATH(table_->DeletePageID(pid + 1), "invalid page ID");  // not reserved
 }
 
 TEST_F(MappingTableFixture, ReserveAndDeletePageIDsWithMultiThreadsKeepIDsUnique)

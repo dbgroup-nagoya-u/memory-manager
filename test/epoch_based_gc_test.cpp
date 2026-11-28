@@ -389,8 +389,16 @@ TEST_F(  //
     EXPECT_TRUE(IsFilledWithZeros(page, page_size));
     ::operator delete(page, GetAlignValOnVirtualPages(page_size));
   }
-  EXPECT_EQ(gc->GetPageIfPossible(0), nullptr);
-  EXPECT_THROW(gc->AddGarbage(nullptr, 0), std::runtime_error);
+}
+
+TEST_F(  //
+    EpochBasedGCFixture,
+    GCAbortWithIllegalPageSizes)
+{
+  GTEST_FLAG_SET(death_test_style, "threadsafe");  // GC threads are running
+  auto&& gc = GCBuilder{}.SetGCInterval(kGCInterval).Build();
+  EXPECT_DEATH(static_cast<void>(gc->GetPageIfPossible(0)), "illegal page size 0");
+  EXPECT_DEATH(gc->AddGarbage(nullptr, 0), "illegal page size 0");
 }
 
 TEST_F(  //
