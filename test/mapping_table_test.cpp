@@ -120,7 +120,7 @@ class MappingTableFixture : public testing::Test
   BuildGC()  //
       -> std::shared_ptr<GC>
   {
-    return Builder<PageIDTarget>{}.SetGCInterval(kGCInterval).Build();
+    return EpochBasedGC<PageIDTarget>::Builder{}.SetGCInterval(kGCInterval).Build();
   }
 
   auto
@@ -489,15 +489,12 @@ TEST_F(MappingTableFixture, AddPageIDTargetAppendTargetOnlyIfAbsent)
                                EpochBasedGC<AnotherTarget, PageIDTarget>>);
   static_assert(std::is_same_v<AddPageIDTarget_t<EpochBasedGC<PageIDTarget, AnotherTarget>>,
                                EpochBasedGC<PageIDTarget, AnotherTarget>>);
-  static_assert(std::is_same_v<AddPageIDTarget_t<Builder<AnotherTarget>>,
-                               Builder<AnotherTarget, PageIDTarget>>);
 }
 
 TEST_F(MappingTableFixture, DeletePageIDWithGCSharedByOtherTargetsReuseIDs)
 {
   using SharedGC = AddPageIDTarget_t<EpochBasedGC<AnotherTarget>>;
-  std::shared_ptr<SharedGC> gc =
-      AddPageIDTarget_t<Builder<AnotherTarget>>{}.SetGCInterval(kGCInterval).Build();
+  std::shared_ptr<SharedGC> gc = SharedGC::Builder{}.SetGCInterval(kGCInterval).Build();
   auto table = std::make_unique<MappingTable<SharedGC>>(kPageSize, gc);
   gc->AddGarbage<AnotherTarget>(new uint64_t{0});  // garbage of another component
 

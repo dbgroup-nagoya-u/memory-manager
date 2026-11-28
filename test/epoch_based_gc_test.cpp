@@ -72,7 +72,7 @@ class EpochBasedGCFixture : public ::testing::Test
    *##########################################################################*/
 
   using EpochBasedGC_t = EpochBasedGC<SharedPtrTarget>;
-  using GCBuilder = Builder<SharedPtrTarget>;
+  using GCBuilder = typename EpochBasedGC_t::Builder;
   using GarbageRef = std::vector<std::weak_ptr<Target>>;
 
   /*##########################################################################*

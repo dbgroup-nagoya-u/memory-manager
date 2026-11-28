@@ -140,14 +140,14 @@ main(  //
 
 ### Configure Garbage Collectors
 
-You can configure a garbage collector by using `Builder`, which receives the same template arguments as `EpochBasedGC`.
+You can configure a garbage collector by using `EpochBasedGC::Builder`.
 
 ```cpp
-auto gc = ::dbgroup::memory::Builder<>{}  //
-              .SetGCInterval(10)          // run GC every 10 ms (default: 100 ms)
-              .SetGCThreadNum(2)          // use two cleaner threads (default: 1)
-              .SetReusablePageNum(64)     // retain 64 reusable pages for each thread (default: 32)
-              .Build();                   // std::unique_ptr<EpochBasedGC<>>
+auto gc = ::dbgroup::memory::EpochBasedGC<>::Builder{}  //
+              .SetGCInterval(10)       // run GC every 10 ms (default: 100 ms)
+              .SetGCThreadNum(2)       // use two cleaner threads (default: 1)
+              .SetReusablePageNum(64)  // retain 64 reusable pages for each thread (default: 32)
+              .Build();                // std::unique_ptr<EpochBasedGC<>>
 ```
 
 Our GC prepares garbage lists for `::dbgroup::thread::IDManager::GetMaxThreadNum()` threads at its construction. If you change the maximum number of threads by `::dbgroup::thread::IDManager::SetMaxThreadNum()`, call it before constructing garbage collectors; otherwise, threads with larger IDs fail to add garbage with `std::out_of_range`.
@@ -271,7 +271,7 @@ main(  //
   std::atomic_size_t count{0};
 
   // create a garbage collector with a reusable target and a short GC interval
-  auto gc = ::dbgroup::memory::Builder<ReusableTarget>{}.SetGCInterval(10).Build();
+  auto gc = ::dbgroup::memory::EpochBasedGC<ReusableTarget>::Builder{}.SetGCInterval(10).Build();
 
   // prepare a sample worker procedure
   auto worker = [&]() {

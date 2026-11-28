@@ -98,6 +98,16 @@ class EpochBasedGC
 
  public:
   /*##########################################################################*
+   * Public type declarations
+   *##########################################################################*/
+
+  /**
+   * @brief A class for constructing garbage collectors with given parameters.
+   *
+   */
+  class Builder;
+
+  /*##########################################################################*
    * Public constructors and assignment operators
    *##########################################################################*/
 
@@ -379,6 +389,108 @@ class EpochBasedGC
     return true;
   }
 
+  /*##########################################################################*
+   * Public type definitions
+   *##########################################################################*/
+
+  class Builder
+  {
+   public:
+    /*########################################################################*
+     * Public constructors and assignment operators
+     *########################################################################*/
+
+    constexpr Builder() = default;
+
+    constexpr Builder(const Builder&) = default;
+    constexpr Builder(Builder&&) noexcept = default;
+
+    constexpr auto operator=(const Builder&) -> Builder& = default;
+    constexpr auto operator=(Builder&&) noexcept -> Builder& = default;
+
+    /*########################################################################*
+     * Public destructors
+     *########################################################################*/
+
+    ~Builder() = default;
+
+    /*########################################################################*
+     * Public utilities
+     *########################################################################*/
+
+    /**
+     * @brief Construct a garbage collector with the set parameters.
+     *
+     * @return A constructed garbage collector.
+     */
+    [[nodiscard]]
+    auto
+    Build() const  //
+        -> std::unique_ptr<EpochBasedGC>
+    {
+      return std::make_unique<EpochBasedGC>(gc_interval_, gc_thread_num_, reuse_capacity_);
+    }
+
+    /*########################################################################*
+     * Public setters
+     *########################################################################*/
+
+    /**
+     * @param gc_interval_ms The interval of garbage collection in milli
+     * seconds.
+     * @return Oneself.
+     */
+    constexpr auto
+    SetGCInterval(                             //
+        const size_t gc_interval_ms) noexcept  //
+        -> Builder&
+    {
+      gc_interval_ = gc_interval_ms;
+      return *this;
+    }
+
+    /**
+     * @param gc_thread_num The number of cleaner threads.
+     * @return Oneself.
+     */
+    constexpr auto
+    SetGCThreadNum(                           //
+        const size_t gc_thread_num) noexcept  //
+        -> Builder&
+    {
+      gc_thread_num_ = gc_thread_num;
+      return *this;
+    }
+
+    /**
+     * @param reuse_capacity The maximum number of reusable pages for each
+     * thread.
+     * @return Oneself.
+     */
+    constexpr auto
+    SetReusablePageNum(                        //
+        const size_t reuse_capacity) noexcept  //
+        -> Builder&
+    {
+      reuse_capacity_ = reuse_capacity;
+      return *this;
+    }
+
+   private:
+    /*########################################################################*
+     * Internal member variables
+     *########################################################################*/
+
+    /// @brief The interval of garbage collection in milli seconds.
+    size_t gc_interval_{kDefaultGCTime};
+
+    /// @brief The number of cleaner threads.
+    size_t gc_thread_num_{kDefaultGCThreadNum};
+
+    /// @brief The maximum number of reusable pages for each thread.
+    size_t reuse_capacity_{kDefaultReusePageCapacity};
+  };
+
  private:
   /*##########################################################################*
    * Internal utilities for initialization and finalization
@@ -553,9 +665,10 @@ class EpochBasedGC
  * @brief A class for constructing an object.
  *
  * @tparam GCTargets Classes for representing target garbage.
+ * @deprecated Use `EpochBasedGC<GCTargets...>::Builder` instead.
  */
 template <class... GCTargets>
-class Builder
+class [[deprecated("Use EpochBasedGC<GCTargets...>::Builder instead.")]] Builder
 {
   /*##########################################################################*
    * Type aliases

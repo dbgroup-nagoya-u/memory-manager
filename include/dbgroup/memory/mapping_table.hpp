@@ -105,8 +105,8 @@ struct PageIDTarget {
 /**
  * @brief A type function for adding `PageIDTarget` to garbage collectors.
  *
- * @tparam GC A class of garbage collectors (or their builders) with variadic
- * target classes (e.g., `EpochBasedGC<Targets...>`).
+ * @tparam GC A class of garbage collectors with variadic target classes (e.g.,
+ * `EpochBasedGC<Targets...>`).
  */
 template <class GC>
 struct AddPageIDTarget;
@@ -114,13 +114,13 @@ struct AddPageIDTarget;
 /**
  * @brief A type function for adding `PageIDTarget` to garbage collectors.
  *
- * @tparam GCTemplate A class template of garbage collectors (or their builders).
+ * @tparam GCTemplate A class template of garbage collectors.
  * @tparam Targets Target classes of garbage collectors.
  * @note This function does not add `PageIDTarget` if `Targets` contains it.
  */
 template <template <class...> class GCTemplate, class... Targets>
 struct AddPageIDTarget<GCTemplate<Targets...>> {
-  /// @brief A class of garbage collectors (or their builders) containing `PageIDTarget`.
+  /// @brief A class of garbage collectors containing `PageIDTarget`.
   using type = std::conditional_t<(std::is_same_v<Targets, PageIDTarget> || ...),
                                   GCTemplate<Targets...>,
                                   GCTemplate<Targets..., PageIDTarget>>;
@@ -129,8 +129,8 @@ struct AddPageIDTarget<GCTemplate<Targets...>> {
 /**
  * @brief An alias for adding `PageIDTarget` to garbage collectors.
  *
- * @tparam GC A class of garbage collectors (or their builders) with variadic
- * target classes (e.g., `EpochBasedGC<Targets...>`).
+ * @tparam GC A class of garbage collectors with variadic target classes (e.g.,
+ * `EpochBasedGC<Targets...>`).
  */
 template <class GC>
 using AddPageIDTarget_t = typename AddPageIDTarget<GC>::type;
