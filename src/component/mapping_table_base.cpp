@@ -19,7 +19,6 @@
 
 // C++ standard libraries
 #include <atomic>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -78,7 +77,7 @@ MappingTableBase::~MappingTableBase()
   // clear the slots linking reusable page IDs
   for (auto pid = free_list_->head; pid;) {
     auto& cell = GetCellUnchecked(pid);
-    pid = std::bit_cast<uint64_t>(cell.load(kRelaxed));
+    pid = reinterpret_cast<uint64_t>(cell.load(kRelaxed));
     cell.store(nullptr, kRelaxed);
   }
 
@@ -113,7 +112,7 @@ MappingTableBase::ReservePageID()  //
     const auto pid = free_list_->head;
     if (pid) {
       auto& cell = GetCellUnchecked(pid);
-      free_list_->head = std::bit_cast<uint64_t>(cell.load(kRelaxed));
+      free_list_->head = reinterpret_cast<uint64_t>(cell.load(kRelaxed));
       cell.store(nullptr, kRelaxed);
       free_list_->num.store(free_list_->num.load(kRelaxed) - 1, kRelaxed);
       return pid;
@@ -285,7 +284,7 @@ PageIDFreeList::Push(  //
     const uint64_t pid)
 {
   const std::lock_guard guard{mtx};
-  cell.store(std::bit_cast<void*>(head), kRelaxed);
+  cell.store(reinterpret_cast<void*>(head), kRelaxed);
   head = pid;
   num.store(num.load(kRelaxed) + 1, kRelaxed);
 }

@@ -19,7 +19,6 @@
 
 // C++ standard libraries
 #include <atomic>
-#include <bit>
 #include <cstddef>
 #include <vector>
 
@@ -118,7 +117,7 @@ class alignas(kVMPageSize) GarbageList
       return false;  // the thread cannot read this list, so work pessimistically
     }
 
-    auto* list = std::bit_cast<GarbageList*>(uptr & kPtrMask);
+    auto* list = reinterpret_cast<GarbageList*>(uptr & kPtrMask);
     uptr = (uptr & kPtrMask) | kCntUnit;
     while (true) {
       tail = list->tail_.load(kAcquire);
@@ -138,7 +137,7 @@ class alignas(kVMPageSize) GarbageList
         for (; head < new_head; ++head) {
           auto* const page = list->garbage_[head].ptr;
           if constexpr (!std::is_same_v<T, void>) {
-            std::bit_cast<T*>(page)->~T();
+            static_cast<T*>(page)->~T();
           }
           if (reuse_pages) {
             reuse_pages->emplace_back(page);
@@ -150,7 +149,7 @@ class alignas(kVMPageSize) GarbageList
       auto* const next = list->next_.load(kAcquire);
       if (head < kGarbageListCapacity || !next) goto end;
 
-      const auto next_ptr = std::bit_cast<uintptr_t>(next) | kCntUnit;
+      const auto next_ptr = reinterpret_cast<uintptr_t>(next) | kCntUnit;
       if (head_addr->load(kRelaxed) != uptr
           || !head_addr->compare_exchange_strong(uptr, next_ptr, kAcqRel, kRelaxed)) {
         uptr = next_ptr;

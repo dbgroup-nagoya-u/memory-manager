@@ -19,7 +19,6 @@
 
 // C++ standard libraries
 #include <atomic>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -187,7 +186,7 @@ class alignas(kVMPageSize) MappingTableBase
       -> T*
   {
     const auto& cell = const_cast<MappingTableBase*>(this)->GetCell(pid);
-    return std::bit_cast<T*>(cell.load(kAcquire));
+    return static_cast<T*>(cell.load(kAcquire));
   }
 
   /**
@@ -230,10 +229,10 @@ class alignas(kVMPageSize) MappingTableBase
       -> bool
   {
     auto& cell = GetCell(pid);
-    auto* exp = std::bit_cast<void*>(expected);
+    auto* exp = const_cast<void*>(static_cast<const void*>(expected));
     const auto success =
         cell.compare_exchange_weak(exp, const_cast<void*>(desired), kRelease, kAcquire);
-    expected = std::bit_cast<T*>(exp);  // `exp` is not modified if CAS succeeds
+    expected = static_cast<T*>(exp);  // `exp` is not modified if CAS succeeds
     return success;
   }
 
@@ -259,10 +258,10 @@ class alignas(kVMPageSize) MappingTableBase
       -> bool
   {
     auto& cell = GetCell(pid);
-    auto* exp = std::bit_cast<void*>(expected);
+    auto* exp = const_cast<void*>(static_cast<const void*>(expected));
     const auto success =
         cell.compare_exchange_strong(exp, const_cast<void*>(desired), kRelease, kAcquire);
-    expected = std::bit_cast<T*>(exp);  // `exp` is not modified if CAS succeeds
+    expected = static_cast<T*>(exp);  // `exp` is not modified if CAS succeeds
     return success;
   }
 

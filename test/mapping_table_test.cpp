@@ -20,7 +20,6 @@
 // C++ standard libraries
 #include <algorithm>
 #include <atomic>
-#include <bit>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -136,7 +135,7 @@ class MappingTableFixture : public testing::Test
       const auto pid = table_->ReservePageID();
       EXPECT_TRUE(Table::IsPageID(pid));
       EXPECT_EQ(table_->Load(pid), nullptr);
-      table_->Store(pid, std::bit_cast<void*>(pid));
+      table_->Store(pid, reinterpret_cast<void*>(pid));
       ids.emplace_back(pid);
     }
 
@@ -210,7 +209,7 @@ class MappingTableFixture : public testing::Test
     // load the sorted values
     for (auto&& pid : ids) {
       auto* val = table_->Load<size_t>(pid);
-      EXPECT_EQ(pid, std::bit_cast<size_t>(val));
+      EXPECT_EQ(pid, reinterpret_cast<size_t>(val));
       table_->Store(pid, nullptr);
     }
   }
@@ -228,7 +227,7 @@ class MappingTableFixture : public testing::Test
         for (size_t j = 0; j < kRepeatNum; ++j) {
           auto* expected = table_->Load(pid);
           while (true) {
-            auto* desired = std::bit_cast<void*>(std::bit_cast<size_t>(expected) + 1);
+            auto* desired = reinterpret_cast<void*>(reinterpret_cast<size_t>(expected) + 1);
             if ((use_cas_weak && table_->CAS(pid, expected, desired))
                 || (!use_cas_weak && table_->CASStrong(pid, expected, desired))) {
               break;
@@ -242,7 +241,7 @@ class MappingTableFixture : public testing::Test
       t.join();
     }
 
-    auto sum = std::bit_cast<size_t>(table_->Load(pid));
+    auto sum = reinterpret_cast<size_t>(table_->Load(pid));
     EXPECT_EQ(sum, kThreadNum * kRepeatNum);
     table_->Store(pid, nullptr);
   }
@@ -393,7 +392,7 @@ TEST_F(MappingTableFixture, DeletePageIDReuseIDsAfterGC)
   std::unordered_set<uint64_t> deleted{};
   for (size_t i = 0; i < kIDNum; ++i) {
     const auto pid = table_->ReservePageID();
-    table_->Store(pid, std::bit_cast<void*>(pid));  // dummy pages
+    table_->Store(pid, reinterpret_cast<void*>(pid));  // dummy pages
     deleted.emplace(pid);
   }
   const auto [used, reserved] = table_->GetMemoryUsage();
@@ -416,7 +415,7 @@ TEST_F(MappingTableFixture, DeletePageIDDeferReuseWhileGuarded)
 {
   constexpr size_t kWaitIntervalNum = 10;
   const auto pid = table_->ReservePageID();
-  auto* page = std::bit_cast<void*>(pid);  // a dummy page
+  auto* page = reinterpret_cast<void*>(pid);  // a dummy page
   table_->Store(pid, page);
   const auto [used, reserved] = table_->GetMemoryUsage();
 
@@ -470,7 +469,7 @@ TEST_F(MappingTableFixture, ReserveAndDeletePageIDsWithMultiThreadsKeepIDsUnique
         ASSERT_LT(to_index(pid), kMaxIDNum);
         EXPECT_FALSE(in_use[to_index(pid)].exchange(true, std::memory_order_relaxed));
         EXPECT_EQ(table_->Load(pid), nullptr);
-        table_->Store(pid, std::bit_cast<void*>(pid));  // a dummy page
+        table_->Store(pid, reinterpret_cast<void*>(pid));  // a dummy page
 
         in_use[to_index(pid)].store(false, std::memory_order_relaxed);
         table_->DeletePageID(pid);
@@ -527,7 +526,7 @@ TEST_F(MappingTableFixture, DestructorWithSharedGCLeakTableAndKeepIDsReusable)
     const auto guard = gc->CreateEpochGuard();
     for (size_t i = 0; i < kIDNum; ++i) {
       const auto pid = table->ReservePageID();
-      table->Store(pid, std::bit_cast<void*>(pid));  // dummy pages
+      table->Store(pid, reinterpret_cast<void*>(pid));  // dummy pages
       table->DeletePageID(pid);
     }
 
