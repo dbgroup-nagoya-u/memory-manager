@@ -305,7 +305,7 @@ class EpochBasedGCFixture : public ::testing::Test
   static void
   VerifyDefaultTarget()
   {
-    auto&& gc = GCBuilder{}.SetGCInterval(kGCInterval).SetGCThreadNum(kThreadNum).Build();
+    const auto gc = GCBuilder{}.SetGCInterval(kGCInterval).SetGCThreadNum(kThreadNum).Build();
 
     for (size_t loop = 0; loop < kGarbageNumLarge; ++loop) {
       auto* target = new Target{loop};
@@ -379,7 +379,7 @@ TEST_F(  //
     EpochBasedGCFixture,
     GCManageCommonPageSizes)
 {
-  auto&& gc = GCBuilder{}.SetGCInterval(kGCInterval).Build();
+  const auto gc = GCBuilder{}.SetGCInterval(kGCInterval).Build();
   for (size_t page_size = k512; page_size <= k64Ki; page_size <<= 1UL) {
     auto* page = ::operator new(page_size, GetAlignValOnVirtualPages(page_size));
     gc->AddGarbage(page, page_size);
@@ -396,7 +396,7 @@ TEST_F(  //
     GCAbortWithIllegalPageSizes)
 {
   GTEST_FLAG_SET(death_test_style, "threadsafe");  // GC threads are running
-  auto&& gc = GCBuilder{}.SetGCInterval(kGCInterval).Build();
+  const auto gc = GCBuilder{}.SetGCInterval(kGCInterval).Build();
   EXPECT_DEATH(static_cast<void>(gc->GetPageIfPossible(0)), "illegal page size 0");
   EXPECT_DEATH(gc->AddGarbage(nullptr, 0), "illegal page size 0");
 }
@@ -405,7 +405,7 @@ TEST_F(  //
     EpochBasedGCFixture,
     GCReleaseGarbageOfAllTargetsEvenIfDefaultTargetRemains)
 {
-  auto&& gc = GCBuilder{}.SetGCInterval(kGCInterval).Build();
+  const auto gc = GCBuilder{}.SetGCInterval(kGCInterval).Build();
   auto* target_shared = new std::shared_ptr<Target>{new Target{0}};
   const std::weak_ptr<Target> target_weak = *target_shared;
   gc->AddGarbage<SharedPtrTarget>(target_shared);
@@ -430,7 +430,7 @@ TEST_F(  //
   // construct GC for only one thread, and then increase the capacity
   const auto max_thread_num = IDManager::GetMaxThreadNum();
   IDManager::SetMaxThreadNum(1);
-  auto&& gc = GCBuilder{}.SetGCInterval(kGCInterval).Build();
+  const auto gc = GCBuilder{}.SetGCInterval(kGCInterval).Build();
   IDManager::SetMaxThreadNum(max_thread_num);
 
   // run threads simultaneously so that some of them have thread IDs over the capacity

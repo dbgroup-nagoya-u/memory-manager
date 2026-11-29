@@ -149,7 +149,7 @@ class MappingTableFixture : public testing::Test
   {
     // lambda function to run tests with multi threads
     auto f = [&](std::promise<PIDContainer> p, const size_t id_num) {
-      auto&& lids = GetPageIDs(id_num);
+      auto lids = GetPageIDs(id_num);
       p.set_value(std::move(lids));
     };
 
@@ -166,7 +166,7 @@ class MappingTableFixture : public testing::Test
     PIDContainer ids{};
     ids.reserve(id_num * kThreadNum);
     for (auto&& future : futures) {
-      auto&& ids_per_thread = future.get();
+      const auto ids_per_thread = future.get();
       ids.insert(ids.end(), ids_per_thread.begin(), ids_per_thread.end());
     }
 
@@ -203,11 +203,11 @@ class MappingTableFixture : public testing::Test
   {
     // reserved PIDs are unique
     std::sort(ids.begin(), ids.end());
-    auto&& actual_end = std::unique(ids.begin(), ids.end());
+    const auto actual_end = std::unique(ids.begin(), ids.end());
     EXPECT_EQ(ids.end(), actual_end);
 
     // load the sorted values
-    for (auto&& pid : ids) {
+    for (const auto pid : ids) {
       auto* val = table_->Load<size_t>(pid);
       EXPECT_EQ(pid, reinterpret_cast<size_t>(val));
       table_->Store(pid, nullptr);
@@ -288,25 +288,25 @@ class MappingTableFixture : public testing::Test
 
 TEST_F(MappingTableFixture, ReservePageIDsInRowReturnUniqueIDs)
 {
-  auto&& ids = GetPageIDs(Table::kColNum - 1);
+  auto ids = GetPageIDs(Table::kColNum - 1);
   VerifyPageIDs(ids);
 }
 
 TEST_F(MappingTableFixture, ReservePageIDsOverSheetsReturnUniqueIDs)
 {
-  auto&& ids = GetPageIDs(kOverSheetCapacity);
+  auto ids = GetPageIDs(kOverSheetCapacity);
   VerifyPageIDs(ids);
 }
 
 TEST_F(MappingTableFixture, ReservePageIDsInRowWithMultiThreadsReturnUniqueIDs)
 {
-  auto&& ids = GetPageIDsWithMultiThreads((Table::kColNum / kThreadNum) - 1);
+  auto ids = GetPageIDsWithMultiThreads((Table::kColNum / kThreadNum) - 1);
   VerifyPageIDs(ids);
 }
 
 TEST_F(MappingTableFixture, ReservePageIDsOverSheetsWithMultiThreadsReturnUniqueIDs)
 {
-  auto&& ids = GetPageIDsWithMultiThreads(kOverSheetCapacity);
+  auto ids = GetPageIDsWithMultiThreads(kOverSheetCapacity);
   VerifyPageIDs(ids);
 }
 
