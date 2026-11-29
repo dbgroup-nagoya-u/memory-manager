@@ -165,7 +165,7 @@ class MappingTableFixture : public testing::Test
     // gather results
     PIDContainer ids{};
     ids.reserve(id_num * kThreadNum);
-    for (auto&& future : futures) {
+    for (auto& future : futures) {
       const auto ids_per_thread = future.get();
       ids.insert(ids.end(), ids_per_thread.begin(), ids_per_thread.end());
     }
@@ -237,7 +237,7 @@ class MappingTableFixture : public testing::Test
         }
       });
     }
-    for (auto&& t : threads) {
+    for (auto& t : threads) {
       t.join();
     }
 
@@ -476,7 +476,7 @@ TEST_F(MappingTableFixture, ReserveAndDeletePageIDsWithMultiThreadsKeepIDsUnique
       }
     });
   }
-  for (auto&& t : threads) {
+  for (auto& t : threads) {
     t.join();
   }
   table_.reset();  // the table owns the GC, so it reuses all the deleted page IDs

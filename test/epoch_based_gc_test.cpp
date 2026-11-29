@@ -151,7 +151,7 @@ class EpochBasedGCFixture : public ::testing::Test
     }
 
     GarbageRef target_weak_ptrs;
-    for (auto&& future : futures) {
+    for (auto& future : futures) {
       auto weak_ptrs = future.get();
       target_weak_ptrs.insert(target_weak_ptrs.end(), weak_ptrs.begin(), weak_ptrs.end());
     }
@@ -166,7 +166,7 @@ class EpochBasedGCFixture : public ::testing::Test
   {
     // an array for embedding reserved pages
     std::array<std::atomic<std::shared_ptr<Target>*>, kThreadNum> arr{};
-    for (auto&& page : arr) {
+    for (auto& page : arr) {
       page.store(nullptr, std::memory_order_release);
     }
 
@@ -212,13 +212,13 @@ class EpochBasedGCFixture : public ::testing::Test
 
     // gather weak pointers of GC targets
     GarbageRef target_weak_ptrs;
-    for (auto&& future : futures) {
+    for (auto& future : futures) {
       auto weak_ptrs = future.get();
       target_weak_ptrs.insert(target_weak_ptrs.end(), weak_ptrs.begin(), weak_ptrs.end());
     }
 
     // delete remaining instances
-    for (auto&& page : arr) {
+    for (auto& page : arr) {
       auto* shared_p = page.load(std::memory_order_acquire);
       delete shared_p;
     }
@@ -243,7 +243,7 @@ class EpochBasedGCFixture : public ::testing::Test
     gc_.reset(nullptr);
 
     // check there is no reference to target pointers
-    for (auto&& target_weak : target_weak_ptrs) {
+    for (const auto& target_weak : target_weak_ptrs) {
       EXPECT_TRUE(target_weak.expired());
     }
   }
@@ -278,7 +278,7 @@ class EpochBasedGCFixture : public ::testing::Test
       auto target_weak_ptrs = TestGC(thread_num);
 
       // check target pointers remain
-      for (auto&& target_weak : target_weak_ptrs) {
+      for (const auto& target_weak : target_weak_ptrs) {
         EXPECT_FALSE(target_weak.expired());
       }
     }
@@ -297,7 +297,7 @@ class EpochBasedGCFixture : public ::testing::Test
     gc_->StopGC();
 
     // check there is no reference to target pointers
-    for (auto&& target_weak : target_weak_ptrs) {
+    for (const auto& target_weak : target_weak_ptrs) {
       EXPECT_TRUE(target_weak.expired());
     }
   }
@@ -455,7 +455,7 @@ TEST_F(  //
   for (size_t i = 0; i < kWorkerNum; ++i) {
     threads.emplace_back(f);
   }
-  for (auto&& t : threads) {
+  for (auto& t : threads) {
     t.join();
   }
   EXPECT_GE(thrown_num.load(std::memory_order_relaxed), 1);

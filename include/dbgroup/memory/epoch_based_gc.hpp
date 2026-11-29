@@ -380,7 +380,7 @@ class EpochBasedGC
 
     // wait all the cleaner threads return
     running_.store(false, kRelaxed);
-    for (auto&& t : cleaner_threads_) {
+    for (auto& t : cleaner_threads_) {
       t.join();
     }
     cleaner_threads_.clear();
