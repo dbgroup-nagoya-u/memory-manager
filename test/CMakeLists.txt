@@ -47,13 +47,25 @@ endif()
 # Configure GoogleTest
 #------------------------------------------------------------------------------#
 
-include(FetchContent)
-FetchContent_Declare(
-  googletest
-  GIT_REPOSITORY "https://github.com/google/googletest.git"
-  GIT_TAG "f8d7d77c06936315286eb55f8de22cd23c188571" # v1.14.0
-)
-FetchContent_MakeAvailable(googletest)
+find_package(GTest CONFIG QUIET)
+if(GTest_FOUND)
+  message(STATUS "[${PROJECT_NAME}] GTest found: ver. ${GTest_VERSION}")
+else()
+  message(STATUS "[${PROJECT_NAME}] GTest not found: fetching from GitHub")
+  FetchContent_Declare(
+    googletest
+    GIT_REPOSITORY "https://github.com/google/googletest"
+    GIT_TAG "063de7e9578f82b369302001269680b4b1553359" # v1.18.0
+  )
+  FetchContent_MakeAvailable(googletest)
+
+  # googletest sets its version only in its own scope, so read it from its CMakeLists.txt
+  file(STRINGS "${googletest_SOURCE_DIR}/CMakeLists.txt" DBGROUP_GTEST_VERSION
+    REGEX "^set\\(GOOGLETEST_VERSION [0-9.]+\\)$"
+  )
+  string(REGEX MATCH "[0-9.]+" DBGROUP_GTEST_VERSION "${DBGROUP_GTEST_VERSION}")
+  message(STATUS "[${PROJECT_NAME}] GTest fetched: ver. ${DBGROUP_GTEST_VERSION}")
+endif()
 
 #------------------------------------------------------------------------------#
 # Build parameters

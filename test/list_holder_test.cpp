@@ -197,7 +197,7 @@ class GarbageListFixture : public ::testing::Test
     has_prepared.store(true);
     loader.join();
     is_running.store(false);
-    for (auto&& t : cleaners) {
+    for (auto& t : cleaners) {
       t.join();
     }
 

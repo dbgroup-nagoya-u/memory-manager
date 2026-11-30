@@ -72,7 +72,7 @@ class EpochBasedGCFixture : public ::testing::Test
    *##########################################################################*/
 
   using EpochBasedGC_t = EpochBasedGC<SharedPtrTarget>;
-  using GCBuilder = Builder<SharedPtrTarget>;
+  using GCBuilder = typename EpochBasedGC_t::Builder;
   using GarbageRef = std::vector<std::weak_ptr<Target>>;
 
   /*##########################################################################*
@@ -92,6 +92,12 @@ class EpochBasedGCFixture : public ::testing::Test
   {
     static_assert(EpochBasedGC_t::HasTarget<SharedPtrTarget>());
     static_assert(!EpochBasedGC_t::HasTarget<void>());
+    static_assert(!EpochBasedGC<>::HasTarget<SharedPtrTarget>());
+
+    struct OtherTarget : public DefaultTarget {
+    };
+    static_assert(EpochBasedGC<OtherTarget, SharedPtrTarget>::HasTarget<SharedPtrTarget>());
+    static_assert(!EpochBasedGC<OtherTarget, SharedPtrTarget>::HasTarget<void>());
   }
 
   void
@@ -145,7 +151,7 @@ class EpochBasedGCFixture : public ::testing::Test
     }
 
     GarbageRef target_weak_ptrs;
-    for (auto&& future : futures) {
+    for (auto& future : futures) {
       auto weak_ptrs = future.get();
       target_weak_ptrs.insert(target_weak_ptrs.end(), weak_ptrs.begin(), weak_ptrs.end());
     }
@@ -160,7 +166,7 @@ class EpochBasedGCFixture : public ::testing::Test
   {
     // an array for embedding reserved pages
     std::array<std::atomic<std::shared_ptr<Target>*>, kThreadNum> arr{};
-    for (auto&& page : arr) {
+    for (auto& page : arr) {
       page.store(nullptr, std::memory_order_release);
     }
 
@@ -206,13 +212,13 @@ class EpochBasedGCFixture : public ::testing::Test
 
     // gather weak pointers of GC targets
     GarbageRef target_weak_ptrs;
-    for (auto&& future : futures) {
+    for (auto& future : futures) {
       auto weak_ptrs = future.get();
       target_weak_ptrs.insert(target_weak_ptrs.end(), weak_ptrs.begin(), weak_ptrs.end());
     }
 
     // delete remaining instances
-    for (auto&& page : arr) {
+    for (auto& page : arr) {
       auto* shared_p = page.load(std::memory_order_acquire);
       delete shared_p;
     }
@@ -237,7 +243,7 @@ class EpochBasedGCFixture : public ::testing::Test
     gc_.reset(nullptr);
 
     // check there is no reference to target pointers
-    for (auto&& target_weak : target_weak_ptrs) {
+    for (const auto& target_weak : target_weak_ptrs) {
       EXPECT_TRUE(target_weak.expired());
     }
   }
@@ -272,7 +278,7 @@ class EpochBasedGCFixture : public ::testing::Test
       auto target_weak_ptrs = TestGC(thread_num);
 
       // check target pointers remain
-      for (auto&& target_weak : target_weak_ptrs) {
+      for (const auto& target_weak : target_weak_ptrs) {
         EXPECT_FALSE(target_weak.expired());
       }
     }
@@ -291,7 +297,7 @@ class EpochBasedGCFixture : public ::testing::Test
     gc_->StopGC();
 
     // check there is no reference to target pointers
-    for (auto&& target_weak : target_weak_ptrs) {
+    for (const auto& target_weak : target_weak_ptrs) {
       EXPECT_TRUE(target_weak.expired());
     }
   }
@@ -299,7 +305,7 @@ class EpochBasedGCFixture : public ::testing::Test
   static void
   VerifyDefaultTarget()
   {
-    auto&& gc = GCBuilder{}.SetGCInterval(kGCInterval).SetGCThreadNum(kThreadNum).Build();
+    const auto gc = GCBuilder{}.SetGCInterval(kGCInterval).SetGCThreadNum(kThreadNum).Build();
 
     for (size_t loop = 0; loop < kGarbageNumLarge; ++loop) {
       auto* target = new Target{loop};
@@ -373,7 +379,7 @@ TEST_F(  //
     EpochBasedGCFixture,
     GCManageCommonPageSizes)
 {
-  auto&& gc = GCBuilder{}.SetGCInterval(kGCInterval).Build();
+  const auto gc = GCBuilder{}.SetGCInterval(kGCInterval).Build();
   for (size_t page_size = k512; page_size <= k64Ki; page_size <<= 1UL) {
     auto* page = ::operator new(page_size, GetAlignValOnVirtualPages(page_size));
     gc->AddGarbage(page, page_size);
@@ -383,15 +389,23 @@ TEST_F(  //
     EXPECT_TRUE(IsFilledWithZeros(page, page_size));
     ::operator delete(page, GetAlignValOnVirtualPages(page_size));
   }
-  EXPECT_EQ(gc->GetPageIfPossible(0), nullptr);
-  EXPECT_THROW(gc->AddGarbage(nullptr, 0), std::runtime_error);
+}
+
+TEST_F(  //
+    EpochBasedGCFixture,
+    GCAbortWithIllegalPageSizes)
+{
+  GTEST_FLAG_SET(death_test_style, "threadsafe");  // GC threads are running
+  const auto gc = GCBuilder{}.SetGCInterval(kGCInterval).Build();
+  EXPECT_DEATH(static_cast<void>(gc->GetPageIfPossible(0)), "illegal page size 0");
+  EXPECT_DEATH(gc->AddGarbage(nullptr, 0), "illegal page size 0");
 }
 
 TEST_F(  //
     EpochBasedGCFixture,
     GCReleaseGarbageOfAllTargetsEvenIfDefaultTargetRemains)
 {
-  auto&& gc = GCBuilder{}.SetGCInterval(kGCInterval).Build();
+  const auto gc = GCBuilder{}.SetGCInterval(kGCInterval).Build();
   auto* target_shared = new std::shared_ptr<Target>{new Target{0}};
   const std::weak_ptr<Target> target_weak = *target_shared;
   gc->AddGarbage<SharedPtrTarget>(target_shared);
@@ -416,7 +430,7 @@ TEST_F(  //
   // construct GC for only one thread, and then increase the capacity
   const auto max_thread_num = IDManager::GetMaxThreadNum();
   IDManager::SetMaxThreadNum(1);
-  auto&& gc = GCBuilder{}.SetGCInterval(kGCInterval).Build();
+  const auto gc = GCBuilder{}.SetGCInterval(kGCInterval).Build();
   IDManager::SetMaxThreadNum(max_thread_num);
 
   // run threads simultaneously so that some of them have thread IDs over the capacity
@@ -441,7 +455,7 @@ TEST_F(  //
   for (size_t i = 0; i < kWorkerNum; ++i) {
     threads.emplace_back(f);
   }
-  for (auto&& t : threads) {
+  for (auto& t : threads) {
     t.join();
   }
   EXPECT_GE(thrown_num.load(std::memory_order_relaxed), 1);

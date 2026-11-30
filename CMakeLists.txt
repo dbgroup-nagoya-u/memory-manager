@@ -8,7 +8,7 @@ endif()
 # project information
 project(
   memory_manager
-  VERSION "0.7.0"
+  VERSION "0.8.0"
   DESCRIPTION "A memory management library."
   LANGUAGES "CXX"
 )
@@ -28,7 +28,7 @@ if(NOT TARGET dbgroup::${PROJECT_NAME})
   FetchContent_Declare(
     cpp-utility
     GIT_REPOSITORY "https://github.com/dbgroup-nagoya-u/cpp-utility"
-    GIT_TAG "32551c6d394e986508c4f4594d2c8cd3bd947132" # v0.19.0
+    GIT_TAG "6988e6ffd8069dc3ab9c2fd1e917646aefe2e454" # v0.21.1
   )
   FetchContent_MakeAvailable(cpp-utility)
 
@@ -37,9 +37,9 @@ if(NOT TARGET dbgroup::${PROJECT_NAME})
   #----------------------------------------------------------------------------#
 
   add_library(${PROJECT_NAME} STATIC
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/component/garbage_list.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/component/mapping_table_base.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/component/reuse_list.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/mapping_table.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/epoch_based_gc.cpp"
   )
   add_library(dbgroup::${PROJECT_NAME} ALIAS ${PROJECT_NAME})
   target_compile_features(${PROJECT_NAME} PUBLIC

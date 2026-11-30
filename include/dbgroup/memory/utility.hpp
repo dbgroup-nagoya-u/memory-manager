@@ -18,7 +18,6 @@
 #define MEMORY_MANAGER_DBGROUP_MEMORY_UTILITY_HPP_
 
 // C++ standard libraries
-#include <bit>
 #include <cstddef>
 #include <new>
 
@@ -157,9 +156,9 @@ Allocate(                           //
     -> T*
 {
   if constexpr (alignof(T) <= kDefaultAlignment) {
-    return std::bit_cast<T*>(::operator new(size));
+    return static_cast<T*>(::operator new(size));
   } else {
-    return std::bit_cast<T*>(::operator new(size, static_cast<std::align_val_t>(alignof(T))));
+    return static_cast<T*>(::operator new(size, static_cast<std::align_val_t>(alignof(T))));
   }
 }
 
@@ -172,7 +171,7 @@ Allocate(                           //
 template <class T = void>
 inline void
 Release(  //
-    const void* const ptr)
+    const void* const ptr) noexcept
 {
   if constexpr (std::is_same_v<T, void>) {
     ::operator delete(const_cast<void*>(ptr));

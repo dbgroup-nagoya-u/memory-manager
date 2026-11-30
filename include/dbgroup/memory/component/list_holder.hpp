@@ -19,7 +19,6 @@
 
 // C++ standard libraries
 #include <atomic>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -58,12 +57,12 @@ class alignas(kCacheLineSize) ListHolder
   {
     auto* const glist = new GarbageList{};
     cl_glist_.store(glist, kRelease);
-    gc_glist_.store(std::bit_cast<uintptr_t>(glist), kRelease);
+    gc_glist_.store(reinterpret_cast<uintptr_t>(glist), kRelease);
 
     if constexpr (Target::kReusePages) {
       auto* const rlist = new ReuseList{};
       cl_rlist_.store(rlist, kRelease);
-      gc_rlist_.store(std::bit_cast<uintptr_t>(rlist), kRelease);
+      gc_rlist_.store(reinterpret_cast<uintptr_t>(rlist), kRelease);
     }
   }
 
@@ -83,7 +82,7 @@ class alignas(kCacheLineSize) ListHolder
    */
   ~ListHolder()
   {
-    auto* const glist = std::bit_cast<GarbageList*>(gc_glist_.load(kRelaxed));
+    auto* const glist = reinterpret_cast<GarbageList*>(gc_glist_.load(kRelaxed));
     GarbageList::DestroyLists(glist);
 
     if constexpr (Target::kReusePages) {
@@ -117,7 +116,7 @@ class alignas(kCacheLineSize) ListHolder
    * @retval nullptr otherwise.
    */
   auto
-  GetPageIfPossible()  //
+  GetPageIfPossible() noexcept  //
       -> void*
   {
     return ReuseList::GetPage(&cl_rlist_);

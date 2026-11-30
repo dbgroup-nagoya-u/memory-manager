@@ -48,7 +48,7 @@ class alignas(kVMPageSize) ReuseList
    * @param prev The previous reusable page list.
    */
   constexpr explicit ReuseList(  //
-      ReuseList* const prev = nullptr)
+      ReuseList* const prev = nullptr) noexcept
       : prev_{prev}
   {
   }
@@ -93,9 +93,23 @@ class alignas(kVMPageSize) ReuseList
    * @retval A memory page if exist.
    * @retval nullptr otherwise.
    */
-  static auto GetPage(                     //
-      std::atomic<ReuseList*>* head_addr)  //
-      -> void*;
+  static auto
+  GetPage(                                                //
+      std::atomic<ReuseList*>* const head_addr) noexcept  //
+      -> void*
+  {
+    void* page = nullptr;
+    auto* const list = head_addr->load(kRelaxed);
+    auto head = list->head_.load(kRelaxed);
+    if (head < list->tail_.load(kAcquire)) {
+      page = list->pages_[head].load(kAcquire);
+      if (head == kReuseListCapacity - 1) [[unlikely]] {
+        head_addr->store(list->next_.load(kRelaxed), kRelaxed);
+      }
+      list->head_.store(head + 1, kRelease);
+    }
+    return page;
+  }
 
   /*##########################################################################*
    * Public APIs for destruction
@@ -115,7 +129,7 @@ class alignas(kVMPageSize) ReuseList
   template <class Target>
   static void
   DestroyPages(  //
-      ReuseList* list)
+      ReuseList* list) noexcept
   {
     while (list && list->prev_) {
       list = list->prev_;

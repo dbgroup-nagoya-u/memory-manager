@@ -19,7 +19,6 @@
 
 // C++ standard libraries
 #include <atomic>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -42,16 +41,18 @@ ReuseList::AddPages(  //
     const size_t zero_fill_size)
 {
   auto uptr = tail_addr->load(kAcquire);
-  if (!tail_addr->compare_exchange_strong(uptr, uptr + kCntUnit, kAcquire, kRelaxed)) return;
+  if (!tail_addr->compare_exchange_strong(uptr, uptr + kCntUnit, kAcquire, kRelaxed)) [[unlikely]] {
+    return;
+  }
 
-  auto* list = std::bit_cast<ReuseList*>(uptr & kPtrMask);
+  auto* list = reinterpret_cast<ReuseList*>(uptr & kPtrMask);
   auto tail = list->tail_.load(kRelaxed);
   while (!pages.empty() && tail < kReuseListCapacity
          && (tail - list->head_.load(kRelaxed)) < reuse_capacity) {
     // add reusable pages
     auto& dest = list->pages_[tail];
     auto* cur_page = dest.load(kRelaxed);
-    if (!cur_page) {
+    if (!cur_page) [[likely]] {
       auto* const page = pages.back();
       if (zero_fill_size > 0) {
         std::memset(page, 0, zero_fill_size);
@@ -60,11 +61,13 @@ ReuseList::AddPages(  //
         pages.pop_back();
       }
     }
-    if (list->tail_.load(kRelaxed) != tail) goto end;
+    if (list->tail_.load(kRelaxed) != tail) [[unlikely]] {
+      goto end;
+    }
 
     // if the list has free space, only update header
     const auto next_tail = tail + 1;
-    if (next_tail < kReuseListCapacity) {
+    if (next_tail < kReuseListCapacity) [[likely]] {
       if (!list->tail_.compare_exchange_strong(tail, next_tail, kRelease)) goto end;
       tail = next_tail;
       continue;
@@ -83,9 +86,9 @@ ReuseList::AddPages(  //
 
     // update the tail list on a list holder
     for (uptr = tail_addr->load(kRelaxed); true;) {
-      auto* cur = std::bit_cast<ReuseList*>(uptr & kPtrMask);
+      auto* cur = reinterpret_cast<ReuseList*>(uptr & kPtrMask);
       if (cur != list) goto end;
-      const auto next_ptr = std::bit_cast<uintptr_t>(next) + (uptr & ~kPtrMask);
+      const auto next_ptr = reinterpret_cast<uintptr_t>(next) + (uptr & ~kPtrMask);
       if (tail_addr->compare_exchange_weak(uptr, next_ptr, kRelease, kRelaxed)) break;
     }
     list->tail_.store(kReuseListCapacity, kRelease);
@@ -109,24 +112,6 @@ ReuseList::AddPages(  //
 
 end:
   tail_addr->fetch_sub(kCntUnit, kRelease);
-}
-
-auto
-ReuseList::GetPage(                      //
-    std::atomic<ReuseList*>* head_addr)  //
-    -> void*
-{
-  void* page = nullptr;
-  auto* const list = head_addr->load(kRelaxed);
-  auto head = list->head_.load(kRelaxed);
-  if (head < list->tail_.load(kAcquire)) {
-    page = list->pages_[head].load(kAcquire);
-    if (head == kReuseListCapacity - 1) {
-      head_addr->store(list->next_.load(kRelaxed), kRelaxed);
-    }
-    list->head_.store(head + 1, kRelease);
-  }
-  return page;
 }
 
 }  // namespace dbgroup::memory::component
