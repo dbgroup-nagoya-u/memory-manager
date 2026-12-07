@@ -40,7 +40,7 @@ readability-*,
 performance-*,
 -performance-no-int-to-ptr,'
 WarningsAsErrors: ''
-HeaderFilterRegex: '.*include/.*'
+HeaderFilterRegex: '.*/include/dbgroup/memory/.*'
 FormatStyle:     none
 CheckOptions:
   - key:             readability-identifier-naming.ClassCase
