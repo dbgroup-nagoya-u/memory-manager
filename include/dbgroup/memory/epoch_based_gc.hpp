@@ -686,8 +686,8 @@ class [[deprecated("Use EpochBasedGC<GCTargets...>::Builder instead.")]] Builder
   constexpr Builder(const Builder&) = default;
   constexpr Builder(Builder&&) noexcept = default;
 
-  constexpr Builder& operator=(const Builder&) = default;
-  constexpr Builder& operator=(Builder&&) noexcept = default;
+  constexpr auto operator=(const Builder&) -> Builder& = default;
+  constexpr auto operator=(Builder&&) noexcept -> Builder& = default;
 
   /*##########################################################################*
    * Public destructor
