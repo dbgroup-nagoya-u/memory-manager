@@ -250,6 +250,14 @@ TEST_F(  //
 
 TEST_F(  //
     GarbageListFixture,
+    ClearGarbageBeforeAddingGarbageReturnTrue)
+{
+  EXPECT_TRUE(list_->ClearGarbage(id_, kMaxLong, kReusablePageNum, reuse_pages_));
+  EXPECT_TRUE(reuse_pages_.empty());
+}
+
+TEST_F(  //
+    GarbageListFixture,
     GetPageIfPossibleWithoutPagesReturnNullptr)
 {
   EXPECT_EQ(nullptr, list_->GetPageIfPossible());

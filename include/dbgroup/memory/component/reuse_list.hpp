@@ -70,6 +70,19 @@ class alignas(kVMPageSize) ReuseList
    *##########################################################################*/
 
   /**
+   * @return An empty list shared by holders before allocating their own lists.
+   * @note Nobody modifies this list, so `GetPage` returns `nullptr` for it
+   * without checking whether a holder has its own list.
+   */
+  [[nodiscard]]
+  static auto
+  GetEmptyList() noexcept  //
+      -> ReuseList*
+  {
+    return &empty_list_;
+  }
+
+  /**
    * @brief Add a new garbage instance to a specified list.
    *
    * If the buffer becomes full, create a new garbage buffer and link them.
@@ -125,12 +138,15 @@ class alignas(kVMPageSize) ReuseList
    * @note Lists before a given one may remain if client threads have consumed
    * them but cleaner threads have not deleted them yet, so this function
    * rewinds to the oldest list before destruction.
+   * @note This function does nothing for the shared empty list.
    */
   template <class Target>
   static void
   DestroyPages(  //
       ReuseList* list) noexcept
   {
+    if (list == &empty_list_) return;
+
     while (list && list->prev_) {
       list = list->prev_;
     }
@@ -180,7 +196,17 @@ class alignas(kVMPageSize) ReuseList
 
   /// @brief The next reusable page list.
   std::atomic<ReuseList*> next_{};
+
+  /*##########################################################################*
+   * Internal static variables
+   *##########################################################################*/
+
+  /// @brief An empty list shared by holders before allocating their own lists.
+  static ReuseList empty_list_;
 };
+
+// define here to avoid defining an incomplete type
+inline ReuseList ReuseList::empty_list_{};
 
 }  // namespace dbgroup::memory::component
 

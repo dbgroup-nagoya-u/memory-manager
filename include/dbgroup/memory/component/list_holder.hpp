@@ -21,6 +21,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 // our libraries
@@ -53,18 +54,13 @@ class alignas(kCacheLineSize) ListHolder
    * Public constructors and assignment operators
    *##########################################################################*/
 
-  ListHolder()
-  {
-    auto* const glist = new GarbageList{};
-    cl_glist_.store(glist, kRelaxed);
-    gc_glist_.store(reinterpret_cast<uintptr_t>(glist), kRelaxed);
-
-    if constexpr (Target::kReusePages) {
-      auto* const rlist = new ReuseList{};
-      cl_rlist_.store(rlist, kRelaxed);
-      gc_rlist_.store(reinterpret_cast<uintptr_t>(rlist), kRelaxed);
-    }
-  }
+  /**
+   * @brief Construct an empty holder.
+   *
+   * @note This constructor does not allocate any list. The client thread
+   * allocates lists when it adds the first garbage.
+   */
+  ListHolder() = default;
 
   ListHolder(const ListHolder&) = delete;
   ListHolder(ListHolder&&) = delete;
@@ -100,20 +96,25 @@ class alignas(kCacheLineSize) ListHolder
    *
    * @param epoch An epoch when garbage is added.
    * @param garbage A new garbage instance.
+   * @note This function allocates lists if this is the first garbage.
    */
   void
   AddGarbage(  //
       const Serial64_t epoch,
       void* const garbage)
   {
-    GarbageList::AddGarbage(&cl_glist_, epoch, garbage);
+    auto* list = cl_glist_.load(kAcquire);
+    if (!list) [[unlikely]] {
+      list = InitializeLists();
+    }
+    GarbageList::AddGarbage(&cl_glist_, list, epoch, garbage);
   }
 
   /**
    * @brief Reuse a destructed page if exist.
    *
    * @retval A memory page if exist.
-   * @retval nullptr otherwise.
+   * @retval nullptr otherwise (including before adding the first garbage).
    */
   auto
   GetPageIfPossible() noexcept  //
@@ -147,6 +148,9 @@ class alignas(kCacheLineSize) ListHolder
       std::vector<void*>& reuse_pages)  //
       -> bool
   {
+    // the client thread has not added any garbage yet
+    if (!gc_glist_.load(kAcquire)) return true;
+
     if constexpr (!Target::kReusePages) {
       return GarbageList::Clear<Target>(&gc_glist_, min_epoch);
     } else {
@@ -164,6 +168,34 @@ class alignas(kCacheLineSize) ListHolder
 
  private:
   /*##########################################################################*
+   * Internal utilities
+   *##########################################################################*/
+
+  /**
+   * @brief Allocate lists and publish them to cleaner threads.
+   *
+   * @return The allocated garbage list.
+   * @note The garbage list for cleaner threads is published last, so cleaner
+   * threads that read it can also read the other lists.
+   */
+  [[gnu::cold]] [[gnu::noinline]]
+  auto
+  InitializeLists()  //
+      -> GarbageList*
+  {
+    auto glist = std::make_unique<GarbageList>();
+    if constexpr (Target::kReusePages) {
+      auto* const rlist = new ReuseList{};
+      cl_rlist_.store(rlist, kRelaxed);
+      gc_rlist_.store(reinterpret_cast<uintptr_t>(rlist), kRelaxed);
+    }
+    auto* const list = glist.release();
+    cl_glist_.store(list, kRelaxed);
+    gc_glist_.store(reinterpret_cast<uintptr_t>(list), kRelease);
+    return list;
+  }
+
+  /*##########################################################################*
    * Static assertions
    *##########################################################################*/
 
@@ -178,8 +210,8 @@ class alignas(kCacheLineSize) ListHolder
   /// @brief A garbage list for a client thread.
   std::atomic<GarbageList*> cl_glist_{};
 
-  /// @brief A reusable page list for a client thread.
-  std::atomic<ReuseList*> cl_rlist_{};
+  /// @brief A reusable page list for a client thread (the shared empty list before allocation).
+  std::atomic<ReuseList*> cl_rlist_{ReuseList::GetEmptyList()};
 
   /// @brief A garbage list for cleaner threads.
   alignas(kCacheLineSize) std::atomic_uintptr_t gc_glist_{};

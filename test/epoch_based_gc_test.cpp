@@ -403,6 +403,17 @@ TEST_F(  //
 
 TEST_F(  //
     EpochBasedGCFixture,
+    GCReturnNoPagesToThreadsWithoutGarbage)
+{
+  const auto gc = GCBuilder{}.SetGCInterval(kGCInterval).Build();
+  std::thread{[&gc] {
+    EXPECT_EQ(nullptr, gc->GetPageIfPossible<SharedPtrTarget>());
+    EXPECT_EQ(nullptr, gc->GetPageIfPossible(k4Ki));
+  }}.join();
+}
+
+TEST_F(  //
+    EpochBasedGCFixture,
     GCWithoutCleanerThreadsThrowInvalidArgument)
 {
   EXPECT_THROW(static_cast<void>(GCBuilder{}.SetGCThreadNum(0).Build()), std::invalid_argument);

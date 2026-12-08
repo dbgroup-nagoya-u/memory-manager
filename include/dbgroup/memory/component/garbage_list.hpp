@@ -68,16 +68,17 @@ class alignas(kVMPageSize) GarbageList
    * If the buffer becomes full, create a new garbage buffer and link them.
    *
    * @param tail_addr The address of the tail list container.
+   * @param list The tail list loaded from `tail_addr`.
    * @param epoch An epoch when garbage is added.
    * @param garbage A new garbage instance.
    */
   static void
   AddGarbage(  //
       std::atomic<GarbageList*>* tail_addr,
+      GarbageList* const list,
       const Serial64_t epoch,
       void* const garbage)
   {
-    auto* const list = tail_addr->load(kAcquire);
     const auto tail = list->tail_.load(kRelaxed);
     list->garbage_[tail] = {epoch, garbage};
     if (tail >= kGarbageListCapacity - 1) [[unlikely]] {
