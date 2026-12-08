@@ -556,7 +556,7 @@ class EpochBasedGC
       -> bool
   {
     thread_local std::vector<void*> reuse_pages{};
-    thread_local std::uniform_int_distribution<size_t> dist{0, thread_num_};
+    thread_local std::uniform_int_distribution<size_t> dist{0, thread_num_ - 1};
     thread_local std::mt19937_64 rand{std::random_device{}()};
 
     auto& lists = std::get<GarbageListsPtr<Target>>(garbage_lists_);
