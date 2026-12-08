@@ -381,7 +381,7 @@ class EpochBasedGC
     }
     cleaner_threads_.clear();
 
-    garbage_lists_ = {};
+    garbage_lists_ = decltype(garbage_lists_){};
     return true;
   }
 
