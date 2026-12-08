@@ -20,6 +20,8 @@
 // C++ standard libraries
 #include <atomic>
 #include <cstddef>
+#include <cstdint>
+#include <type_traits>
 #include <vector>
 
 // our libraries
