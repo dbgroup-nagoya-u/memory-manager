@@ -96,6 +96,12 @@ class EpochBasedGC
   template <class Target>
   using GarbageList = component::ListHolder<Target>;
 
+  template <class Target>
+  using GarbageListsPtr = std::unique_ptr<GarbageList<Target>[]>;
+
+  template <class... Targets>
+  using GarbageListsTuple = std::tuple<GarbageListsPtr<Targets>...>;
+
  public:
   /*##########################################################################*
    * Public type declarations
@@ -385,7 +391,7 @@ class EpochBasedGC
     }
     cleaner_threads_.clear();
 
-    DestroyGarbageLists<DBGROUP_MEMORY_EPOCH_BASED_GC_GARBAGE_TYPES>();
+    garbage_lists_ = {};
     return true;
   }
 
@@ -497,62 +503,17 @@ class EpochBasedGC
    *##########################################################################*/
 
   /**
-   * @brief A dummy function for creating type aliases.
+   * @brief Allocate the space of garbage lists for each target.
    *
-   * @tparam Target The current class in garbage targets.
-   * @tparam Tails The remaining classes in garbage targets.
+   * @tparam Targets Classes for representing target garbage.
    */
-  template <class Target, class... Tails>
-  static auto
-  ConvToTuple()
-  {
-    using ListsPtr = std::unique_ptr<GarbageList<Target>[]>;
-
-    if constexpr (sizeof...(Tails) > 0) {
-      return std::tuple_cat(std::tuple<ListsPtr>{}, ConvToTuple<Tails...>());
-    } else {
-      return std::tuple<ListsPtr>{};
-    }
-  }
-
-  /**
-   * @brief Allocate the space of garbage lists for each target recursively.
-   *
-   * @tparam Target The current class in garbage targets.
-   * @tparam Tails The remaining classes in garbage targets.
-   */
-  template <class Target, class... Tails>
+  template <class... Targets>
   void
   InitializeGarbageLists()
   {
-    using ListsPtr = std::unique_ptr<GarbageList<Target>[]>;
-
-    auto& lists = std::get<ListsPtr>(garbage_lists_);
-    lists.reset(new GarbageList<Target>[thread_num_]);
-
-    if constexpr (sizeof...(Tails) > 0) {
-      InitializeGarbageLists<Tails...>();
-    }
-  }
-
-  /**
-   * @brief Destroy all the garbage lists.
-   *
-   * @tparam Target The current class in garbage targets.
-   * @tparam Tails The remaining classes in garbage targets.
-   */
-  template <class Target, class... Tails>
-  void
-  DestroyGarbageLists()
-  {
-    using ListsPtr = std::unique_ptr<GarbageList<Target>[]>;
-
-    auto& lists = std::get<ListsPtr>(garbage_lists_);
-    lists.reset(nullptr);
-
-    if constexpr (sizeof...(Tails) > 0) {
-      DestroyGarbageLists<Tails...>();
-    }
+    ((std::get<GarbageListsPtr<Targets>>(garbage_lists_) =
+          std::make_unique<GarbageList<Targets>[]>(thread_num_)),
+     ...);
   }
 
   /*##########################################################################*
@@ -588,8 +549,7 @@ class EpochBasedGC
   GetGarbageList(  //
       const size_t id) noexcept
   {
-    using ListsPtr = std::unique_ptr<GarbageList<Target>[]>;
-    return &(std::get<ListsPtr>(garbage_lists_)[id]);
+    return &(std::get<GarbageListsPtr<Target>>(garbage_lists_)[id]);
   }
 
   /**
@@ -605,12 +565,11 @@ class EpochBasedGC
       const Serial64_t min_epoch)  //
       -> bool
   {
-    using ListsPtr = std::unique_ptr<GarbageList<Target>[]>;
     thread_local std::vector<void*> reuse_pages{};
     thread_local std::uniform_int_distribution<size_t> dist{0, thread_num_};
     thread_local std::mt19937_64 rand{std::random_device{}()};
 
-    auto& lists = std::get<ListsPtr>(garbage_lists_);
+    auto& lists = std::get<GarbageListsPtr<Target>>(garbage_lists_);
     auto no_garbage = true;
     for (size_t i = 0, pos = dist(rand); i < thread_num_; ++i) {
       if (++pos >= thread_num_) {
@@ -657,8 +616,7 @@ class EpochBasedGC
   std::atomic_bool running_{};
 
   /// @brief A tuple containing the garbage lists of each GC target.
-  decltype(ConvToTuple<DBGROUP_MEMORY_EPOCH_BASED_GC_GARBAGE_TYPES>()) garbage_lists_ =
-      ConvToTuple<DBGROUP_MEMORY_EPOCH_BASED_GC_GARBAGE_TYPES>();
+  GarbageListsTuple<DBGROUP_MEMORY_EPOCH_BASED_GC_GARBAGE_TYPES> garbage_lists_{};
 };
 
 /**
