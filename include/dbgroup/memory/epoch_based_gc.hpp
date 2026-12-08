@@ -74,6 +74,37 @@ void AbortWithIllegalPageSize(  //
 [[noreturn]]
 void ThrowThreadIDOutOfRange();
 
+/**
+ * @brief Throw an exception for no cleaner threads at construction.
+ *
+ * @exception `std::invalid_argument` always.
+ * @note This function is defined out of line to keep callers small for inlining.
+ */
+[[noreturn]]
+void ThrowNoGCThreads();
+
+/*############################################################################*
+ * Internal utilities for type checks
+ *############################################################################*/
+
+/**
+ * @tparam Target The first class in garbage targets.
+ * @tparam Tails The remaining classes in garbage targets.
+ * @retval true if given classes contain duplicates.
+ * @retval false otherwise.
+ */
+template <class Target, class... Tails>
+constexpr auto
+HasDuplicateTargets() noexcept  //
+    -> bool
+{
+  if constexpr (sizeof...(Tails) == 0) {
+    return false;
+  } else {
+    return (std::is_same_v<Target, Tails> || ...) || HasDuplicateTargets<Tails...>();
+  }
+}
+
 }  // namespace component
 
 /**
@@ -123,6 +154,7 @@ class EpochBasedGC
    * @param gc_interval_ms The interval of garbage collection in milli seconds.
    * @param gc_thread_num The number of cleaner threads.
    * @param reuse_capacity The maximum number of reusable pages for each thread.
+   * @exception `std::invalid_argument` if `gc_thread_num` is zero.
    */
   explicit EpochBasedGC(  //
       const size_t gc_interval_ms = kDefaultGCTime,
@@ -133,6 +165,9 @@ class EpochBasedGC
       , reuse_capacity_{reuse_capacity}
       , epoch_manager_{gc_interval_ms}
   {
+    if (gc_thread_num == 0) {
+      component::ThrowNoGCThreads();
+    }
     StartGC();
   }
 
@@ -379,6 +414,7 @@ class EpochBasedGC
      * @brief Construct a garbage collector with the set parameters.
      *
      * @return A constructed garbage collector.
+     * @exception `std::invalid_argument` if the number of cleaner threads is zero.
      */
     [[nodiscard]]
     auto
@@ -581,6 +617,14 @@ class EpochBasedGC
   }
 
   /*##########################################################################*
+   * Static assertions
+   *##########################################################################*/
+
+  static_assert(
+      !component::HasDuplicateTargets<DBGROUP_MEMORY_EPOCH_BASED_GC_GARBAGE_TYPES>(),
+      "GC targets must not be duplicated, including `DefaultTarget` and `Page512`-`Page64Ki`.");
+
+  /*##########################################################################*
    * Internal member variables
    *##########################################################################*/
 
@@ -651,6 +695,7 @@ class [[deprecated("Use EpochBasedGC<GCTargets...>::Builder instead.")]] Builder
    * @brief Construct an object using the set parameters.
    *
    * @return The @c std::unique_ptr of an object.
+   * @exception `std::invalid_argument` if the number of cleaner threads is zero.
    */
   [[nodiscard]]
   auto
