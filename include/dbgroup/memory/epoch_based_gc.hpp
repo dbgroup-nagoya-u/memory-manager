@@ -238,42 +238,10 @@ class EpochBasedGC
   {
     const auto epoch = epoch_manager_.GetCurrentEpoch();
     const auto id = GetThreadID();
-    switch (page_size) {
-      case k512: {
-        GetGarbageList<Page512>(id)->AddGarbage(epoch, const_cast<void*>(garbage_ptr));
-        break;
-      }
-      case k1Ki: {
-        GetGarbageList<Page1Ki>(id)->AddGarbage(epoch, const_cast<void*>(garbage_ptr));
-        break;
-      }
-      case k2Ki: {
-        GetGarbageList<Page2Ki>(id)->AddGarbage(epoch, const_cast<void*>(garbage_ptr));
-        break;
-      }
-      case k4Ki: {
-        GetGarbageList<Page4Ki>(id)->AddGarbage(epoch, const_cast<void*>(garbage_ptr));
-        break;
-      }
-      case k8Ki: {
-        GetGarbageList<Page8Ki>(id)->AddGarbage(epoch, const_cast<void*>(garbage_ptr));
-        break;
-      }
-      case k16Ki: {
-        GetGarbageList<Page16Ki>(id)->AddGarbage(epoch, const_cast<void*>(garbage_ptr));
-        break;
-      }
-      case k32Ki: {
-        GetGarbageList<Page32Ki>(id)->AddGarbage(epoch, const_cast<void*>(garbage_ptr));
-        break;
-      }
-      case k64Ki: {
-        GetGarbageList<Page64Ki>(id)->AddGarbage(epoch, const_cast<void*>(garbage_ptr));
-        break;
-      }
-      [[unlikely]] default:
-        component::AbortWithIllegalPageSize(page_size);
-    }
+    auto* const ptr = const_cast<void*>(garbage_ptr);
+    DispatchPageSize(page_size, [this, epoch, id, ptr]<class Page>() {
+      this->template GetGarbageList<Page>(id)->AddGarbage(epoch, ptr);
+    });
   }
 
   /**
@@ -311,26 +279,9 @@ class EpochBasedGC
       -> void*
   {
     const auto id = GetThreadID();
-    switch (page_size) {
-      case k512:
-        return GetGarbageList<Page512>(id)->GetPageIfPossible();
-      case k1Ki:
-        return GetGarbageList<Page1Ki>(id)->GetPageIfPossible();
-      case k2Ki:
-        return GetGarbageList<Page2Ki>(id)->GetPageIfPossible();
-      case k4Ki:
-        return GetGarbageList<Page4Ki>(id)->GetPageIfPossible();
-      case k8Ki:
-        return GetGarbageList<Page8Ki>(id)->GetPageIfPossible();
-      case k16Ki:
-        return GetGarbageList<Page16Ki>(id)->GetPageIfPossible();
-      case k32Ki:
-        return GetGarbageList<Page32Ki>(id)->GetPageIfPossible();
-      case k64Ki:
-        return GetGarbageList<Page64Ki>(id)->GetPageIfPossible();
-      [[unlikely]] default:
-        component::AbortWithIllegalPageSize(page_size);
-    }
+    return DispatchPageSize(page_size, [this, id]<class Page>() {
+      return this->template GetGarbageList<Page>(id)->GetPageIfPossible();
+    });
   }
 
   /*##########################################################################*
@@ -536,6 +487,45 @@ class EpochBasedGC
       component::ThrowThreadIDOutOfRange();
     }
     return id;
+  }
+
+  /**
+   * @brief Call a given function with the page class of a given size.
+   *
+   * @tparam Func A class of functions with a template parameter for page classes.
+   * @param page_size The size of a target page.
+   * @param func A function to be called with a page class (e.g., `Page4Ki`).
+   * @return The return value of `func`.
+   * @note This function aborts the process if an illegal `page_size` is given.
+   */
+  template <class Func>
+  [[gnu::always_inline]]
+  static auto
+  DispatchPageSize(  //
+      const size_t page_size,
+      const Func& func)  //
+      -> decltype(auto)
+  {
+    switch (page_size) {
+      case k512:
+        return func.template operator()<Page512>();
+      case k1Ki:
+        return func.template operator()<Page1Ki>();
+      case k2Ki:
+        return func.template operator()<Page2Ki>();
+      case k4Ki:
+        return func.template operator()<Page4Ki>();
+      case k8Ki:
+        return func.template operator()<Page8Ki>();
+      case k16Ki:
+        return func.template operator()<Page16Ki>();
+      case k32Ki:
+        return func.template operator()<Page32Ki>();
+      case k64Ki:
+        return func.template operator()<Page64Ki>();
+      [[unlikely]] default:
+        component::AbortWithIllegalPageSize(page_size);
+    }
   }
 
   /**
