@@ -228,12 +228,7 @@ class alignas(kVMPageSize) MappingTableBase
       const void* const desired) noexcept  //
       -> bool
   {
-    auto& cell = GetCell(pid);
-    auto* exp = const_cast<void*>(static_cast<const void*>(expected));
-    const auto success =
-        cell.compare_exchange_weak(exp, const_cast<void*>(desired), kRelease, kAcquire);
-    expected = static_cast<T*>(exp);  // `exp` is not modified if CAS succeeds
-    return success;
+    return CASImpl<kWeakCAS>(pid, expected, desired);
   }
 
   /**
@@ -257,12 +252,7 @@ class alignas(kVMPageSize) MappingTableBase
       const void* const desired) noexcept  //
       -> bool
   {
-    auto& cell = GetCell(pid);
-    auto* exp = const_cast<void*>(static_cast<const void*>(expected));
-    const auto success =
-        cell.compare_exchange_strong(exp, const_cast<void*>(desired), kRelease, kAcquire);
-    expected = static_cast<T*>(exp);  // `exp` is not modified if CAS succeeds
-    return success;
+    return CASImpl<kStrongCAS>(pid, expected, desired);
   }
 
  protected:
@@ -362,6 +352,12 @@ class alignas(kVMPageSize) MappingTableBase
   /// @brief The number of yields before helping a thread allocating a row.
   static constexpr size_t kMaxYieldNum = 100;
 
+  /// @brief A flag for CAS allowing spurious failures.
+  static constexpr bool kWeakCAS = true;
+
+  /// @brief A flag for CAS without spurious failures.
+  static constexpr bool kStrongCAS = false;
+
   /*##########################################################################*
    * Internal utilities
    *##########################################################################*/
@@ -398,6 +394,34 @@ class alignas(kVMPageSize) MappingTableBase
     auto* const sheet = sheets_[sheet_id].load(kAcquire);
     auto* const row = sheet->rows[row_id].load(kAcquire);
     return row->cols[col_id];
+  }
+
+  /**
+   * @brief Compare-and-swap given pages on the slot of a given page ID.
+   *
+   * @tparam kIsWeak `kWeakCAS` to allow spurious failures, `kStrongCAS` otherwise.
+   * @tparam T A class of pages (deduced from `expected`).
+   * @param pid A target page ID.
+   * @param[in,out] expected An contained page.
+   * @param desired A page to be stored.
+   * @retval true if CAS succeeds.
+   * @retval false otherwise.
+   */
+  template <bool kIsWeak, class T>
+  auto
+  CASImpl(  //
+      const uint64_t pid,
+      T*& expected,
+      const void* const desired) noexcept  //
+      -> bool
+  {
+    auto& cell = GetCell(pid);
+    auto* exp = const_cast<void*>(static_cast<const void*>(expected));
+    auto* const des = const_cast<void*>(desired);
+    const auto success = kIsWeak ? cell.compare_exchange_weak(exp, des, kRelease, kAcquire)
+                                 : cell.compare_exchange_strong(exp, des, kRelease, kAcquire);
+    expected = static_cast<T*>(exp);  // `exp` is not modified if CAS succeeds
+    return success;
   }
 
   /**
