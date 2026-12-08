@@ -328,6 +328,8 @@ class EpochBasedGC
    *
    * @retval true if garbage collection has started.
    * @retval false if garbage collection is already running.
+   * @note This function is not thread-safe because it allocates garbage lists.
+   * Do not call it concurrently with `StopGC` or the other APIs of this GC.
    */
   auto
   StartGC()  //
@@ -363,6 +365,8 @@ class EpochBasedGC
    *
    * @retval true if garbage collection has stopped.
    * @retval false if garbage collection is not running.
+   * @note This function is not thread-safe because it destroys garbage lists.
+   * Do not call it concurrently with `StartGC` or the other APIs of this GC.
    */
   auto
   StopGC()  //
