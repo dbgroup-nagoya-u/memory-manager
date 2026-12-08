@@ -185,7 +185,7 @@ class alignas(kVMPageSize) MappingTableBase
       const uint64_t pid) const noexcept  //
       -> T*
   {
-    const auto& cell = const_cast<MappingTableBase*>(this)->GetCell(pid);
+    const auto& cell = GetCell(pid);
     return static_cast<T*>(cell.load(kAcquire));
   }
 
@@ -367,9 +367,10 @@ class alignas(kVMPageSize) MappingTableBase
    * @return The reference of a corresponding cell.
    * @note This function aborts the process if an invalid page ID is given.
    */
+  [[nodiscard]]
   auto
-  GetCell(                          //
-      const uint64_t pid) noexcept  //
+  GetCell(                                //
+      const uint64_t pid) const noexcept  //
       -> std::atomic<void*>&
   {
     if (!IsPageID(pid)) [[unlikely]] {
@@ -383,9 +384,10 @@ class alignas(kVMPageSize) MappingTableBase
    * @return The reference of a corresponding cell.
    * @note This function does not validate a given page ID.
    */
+  [[nodiscard]]
   auto
-  GetCellUnchecked(                 //
-      const uint64_t pid) noexcept  //
+  GetCellUnchecked(                       //
+      const uint64_t pid) const noexcept  //
       -> std::atomic<void*>&
   {
     const auto sheet_id = (pid >> kSheetShift) & kIDMask;
