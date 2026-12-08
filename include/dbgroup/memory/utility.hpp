@@ -20,6 +20,7 @@
 // C++ standard libraries
 #include <cstddef>
 #include <new>
+#include <type_traits>
 
 // our libraries
 #include <dbgroup/constants.hpp>

@@ -83,10 +83,10 @@ MappingTableBase::~MappingTableBase()
 
   for (size_t i = 0; i < kSheetNum; ++i) {
     auto* const sheet = sheets_[i].load(kRelaxed);
-    if (!sheet) continue;
+    if (!sheet) break;  // sheets are allocated in order
     for (size_t j = 0; j < kRowNum; ++j) {
       auto* const row = sheet->rows[j].load(kRelaxed);
-      if (!row) continue;
+      if (!row) break;  // rows are allocated in order
       for (size_t k = 0; k < kColNum; ++k) {
         auto* const page = row->cols[k].load(kRelaxed);
         if (!page) continue;

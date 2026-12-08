@@ -74,6 +74,37 @@ void AbortWithIllegalPageSize(  //
 [[noreturn]]
 void ThrowThreadIDOutOfRange();
 
+/**
+ * @brief Throw an exception for no cleaner threads at construction.
+ *
+ * @exception `std::invalid_argument` always.
+ * @note This function is defined out of line to keep callers small for inlining.
+ */
+[[noreturn]]
+void ThrowNoGCThreads();
+
+/*############################################################################*
+ * Internal utilities for type checks
+ *############################################################################*/
+
+/**
+ * @tparam Target The first class in garbage targets.
+ * @tparam Tails The remaining classes in garbage targets.
+ * @retval true if given classes contain duplicates.
+ * @retval false otherwise.
+ */
+template <class Target, class... Tails>
+constexpr auto
+HasDuplicateTargets() noexcept  //
+    -> bool
+{
+  if constexpr (sizeof...(Tails) == 0) {
+    return false;
+  } else {
+    return (std::is_same_v<Target, Tails> || ...) || HasDuplicateTargets<Tails...>();
+  }
+}
+
 }  // namespace component
 
 /**
@@ -96,6 +127,12 @@ class EpochBasedGC
   template <class Target>
   using GarbageList = component::ListHolder<Target>;
 
+  template <class Target>
+  using GarbageListsPtr = std::unique_ptr<GarbageList<Target>[]>;
+
+  template <class... Targets>
+  using GarbageListsTuple = std::tuple<GarbageListsPtr<Targets>...>;
+
  public:
   /*##########################################################################*
    * Public type declarations
@@ -117,6 +154,7 @@ class EpochBasedGC
    * @param gc_interval_ms The interval of garbage collection in milli seconds.
    * @param gc_thread_num The number of cleaner threads.
    * @param reuse_capacity The maximum number of reusable pages for each thread.
+   * @exception `std::invalid_argument` if `gc_thread_num` is zero.
    */
   explicit EpochBasedGC(  //
       const size_t gc_interval_ms = kDefaultGCTime,
@@ -127,6 +165,9 @@ class EpochBasedGC
       , reuse_capacity_{reuse_capacity}
       , epoch_manager_{gc_interval_ms}
   {
+    if (gc_thread_num == 0) {
+      component::ThrowNoGCThreads();
+    }
     StartGC();
   }
 
@@ -232,42 +273,10 @@ class EpochBasedGC
   {
     const auto epoch = epoch_manager_.GetCurrentEpoch();
     const auto id = GetThreadID();
-    switch (page_size) {
-      case k512: {
-        GetGarbageList<Page512>(id)->AddGarbage(epoch, const_cast<void*>(garbage_ptr));
-        break;
-      }
-      case k1Ki: {
-        GetGarbageList<Page1Ki>(id)->AddGarbage(epoch, const_cast<void*>(garbage_ptr));
-        break;
-      }
-      case k2Ki: {
-        GetGarbageList<Page2Ki>(id)->AddGarbage(epoch, const_cast<void*>(garbage_ptr));
-        break;
-      }
-      case k4Ki: {
-        GetGarbageList<Page4Ki>(id)->AddGarbage(epoch, const_cast<void*>(garbage_ptr));
-        break;
-      }
-      case k8Ki: {
-        GetGarbageList<Page8Ki>(id)->AddGarbage(epoch, const_cast<void*>(garbage_ptr));
-        break;
-      }
-      case k16Ki: {
-        GetGarbageList<Page16Ki>(id)->AddGarbage(epoch, const_cast<void*>(garbage_ptr));
-        break;
-      }
-      case k32Ki: {
-        GetGarbageList<Page32Ki>(id)->AddGarbage(epoch, const_cast<void*>(garbage_ptr));
-        break;
-      }
-      case k64Ki: {
-        GetGarbageList<Page64Ki>(id)->AddGarbage(epoch, const_cast<void*>(garbage_ptr));
-        break;
-      }
-      [[unlikely]] default:
-        component::AbortWithIllegalPageSize(page_size);
-    }
+    auto* const ptr = const_cast<void*>(garbage_ptr);
+    DispatchPageSize(page_size, [this, epoch, id, ptr]<class Page>() {
+      this->template GetGarbageList<Page>(id)->AddGarbage(epoch, ptr);
+    });
   }
 
   /**
@@ -305,26 +314,9 @@ class EpochBasedGC
       -> void*
   {
     const auto id = GetThreadID();
-    switch (page_size) {
-      case k512:
-        return GetGarbageList<Page512>(id)->GetPageIfPossible();
-      case k1Ki:
-        return GetGarbageList<Page1Ki>(id)->GetPageIfPossible();
-      case k2Ki:
-        return GetGarbageList<Page2Ki>(id)->GetPageIfPossible();
-      case k4Ki:
-        return GetGarbageList<Page4Ki>(id)->GetPageIfPossible();
-      case k8Ki:
-        return GetGarbageList<Page8Ki>(id)->GetPageIfPossible();
-      case k16Ki:
-        return GetGarbageList<Page16Ki>(id)->GetPageIfPossible();
-      case k32Ki:
-        return GetGarbageList<Page32Ki>(id)->GetPageIfPossible();
-      case k64Ki:
-        return GetGarbageList<Page64Ki>(id)->GetPageIfPossible();
-      [[unlikely]] default:
-        component::AbortWithIllegalPageSize(page_size);
-    }
+    return DispatchPageSize(page_size, [this, id]<class Page>() {
+      return this->template GetGarbageList<Page>(id)->GetPageIfPossible();
+    });
   }
 
   /*##########################################################################*
@@ -336,6 +328,8 @@ class EpochBasedGC
    *
    * @retval true if garbage collection has started.
    * @retval false if garbage collection is already running.
+   * @note This function is not thread-safe because it allocates garbage lists.
+   * Do not call it concurrently with `StopGC` or the other APIs of this GC.
    */
   auto
   StartGC()  //
@@ -371,6 +365,8 @@ class EpochBasedGC
    *
    * @retval true if garbage collection has stopped.
    * @retval false if garbage collection is not running.
+   * @note This function is not thread-safe because it destroys garbage lists.
+   * Do not call it concurrently with `StartGC` or the other APIs of this GC.
    */
   auto
   StopGC()  //
@@ -385,7 +381,7 @@ class EpochBasedGC
     }
     cleaner_threads_.clear();
 
-    DestroyGarbageLists<DBGROUP_MEMORY_EPOCH_BASED_GC_GARBAGE_TYPES>();
+    garbage_lists_ = decltype(garbage_lists_){};
     return true;
   }
 
@@ -422,6 +418,7 @@ class EpochBasedGC
      * @brief Construct a garbage collector with the set parameters.
      *
      * @return A constructed garbage collector.
+     * @exception `std::invalid_argument` if the number of cleaner threads is zero.
      */
     [[nodiscard]]
     auto
@@ -497,62 +494,17 @@ class EpochBasedGC
    *##########################################################################*/
 
   /**
-   * @brief A dummy function for creating type aliases.
+   * @brief Allocate the space of garbage lists for each target.
    *
-   * @tparam Target The current class in garbage targets.
-   * @tparam Tails The remaining classes in garbage targets.
+   * @tparam Targets Classes for representing target garbage.
    */
-  template <class Target, class... Tails>
-  static auto
-  ConvToTuple()
-  {
-    using ListsPtr = std::unique_ptr<GarbageList<Target>[]>;
-
-    if constexpr (sizeof...(Tails) > 0) {
-      return std::tuple_cat(std::tuple<ListsPtr>{}, ConvToTuple<Tails...>());
-    } else {
-      return std::tuple<ListsPtr>{};
-    }
-  }
-
-  /**
-   * @brief Allocate the space of garbage lists for each target recursively.
-   *
-   * @tparam Target The current class in garbage targets.
-   * @tparam Tails The remaining classes in garbage targets.
-   */
-  template <class Target, class... Tails>
+  template <class... Targets>
   void
   InitializeGarbageLists()
   {
-    using ListsPtr = std::unique_ptr<GarbageList<Target>[]>;
-
-    auto& lists = std::get<ListsPtr>(garbage_lists_);
-    lists.reset(new GarbageList<Target>[thread_num_]);
-
-    if constexpr (sizeof...(Tails) > 0) {
-      InitializeGarbageLists<Tails...>();
-    }
-  }
-
-  /**
-   * @brief Destroy all the garbage lists.
-   *
-   * @tparam Target The current class in garbage targets.
-   * @tparam Tails The remaining classes in garbage targets.
-   */
-  template <class Target, class... Tails>
-  void
-  DestroyGarbageLists()
-  {
-    using ListsPtr = std::unique_ptr<GarbageList<Target>[]>;
-
-    auto& lists = std::get<ListsPtr>(garbage_lists_);
-    lists.reset(nullptr);
-
-    if constexpr (sizeof...(Tails) > 0) {
-      DestroyGarbageLists<Tails...>();
-    }
+    ((std::get<GarbageListsPtr<Targets>>(garbage_lists_) =
+          std::make_unique<GarbageList<Targets>[]>(thread_num_)),
+     ...);
   }
 
   /*##########################################################################*
@@ -578,6 +530,45 @@ class EpochBasedGC
   }
 
   /**
+   * @brief Call a given function with the page class of a given size.
+   *
+   * @tparam Func A class of functions with a template parameter for page classes.
+   * @param page_size The size of a target page.
+   * @param func A function to be called with a page class (e.g., `Page4Ki`).
+   * @return The return value of `func`.
+   * @note This function aborts the process if an illegal `page_size` is given.
+   */
+  template <class Func>
+  [[gnu::always_inline]]
+  static auto
+  DispatchPageSize(  //
+      const size_t page_size,
+      const Func& func)  //
+      -> decltype(auto)
+  {
+    switch (page_size) {
+      case k512:
+        return func.template operator()<Page512>();
+      case k1Ki:
+        return func.template operator()<Page1Ki>();
+      case k2Ki:
+        return func.template operator()<Page2Ki>();
+      case k4Ki:
+        return func.template operator()<Page4Ki>();
+      case k8Ki:
+        return func.template operator()<Page8Ki>();
+      case k16Ki:
+        return func.template operator()<Page16Ki>();
+      case k32Ki:
+        return func.template operator()<Page32Ki>();
+      case k64Ki:
+        return func.template operator()<Page64Ki>();
+      [[unlikely]] default:
+        component::AbortWithIllegalPageSize(page_size);
+    }
+  }
+
+  /**
    * @tparam Target A class for representing target garbage.
    * @param id The ID of the current thread.
    * @return A garbage list for a given target class.
@@ -588,8 +579,7 @@ class EpochBasedGC
   GetGarbageList(  //
       const size_t id) noexcept
   {
-    using ListsPtr = std::unique_ptr<GarbageList<Target>[]>;
-    return &(std::get<ListsPtr>(garbage_lists_)[id]);
+    return &(std::get<GarbageListsPtr<Target>>(garbage_lists_)[id]);
   }
 
   /**
@@ -605,12 +595,11 @@ class EpochBasedGC
       const Serial64_t min_epoch)  //
       -> bool
   {
-    using ListsPtr = std::unique_ptr<GarbageList<Target>[]>;
     thread_local std::vector<void*> reuse_pages{};
-    thread_local std::uniform_int_distribution<size_t> dist{0, thread_num_};
+    thread_local std::uniform_int_distribution<size_t> dist{0, thread_num_ - 1};
     thread_local std::mt19937_64 rand{std::random_device{}()};
 
-    auto& lists = std::get<ListsPtr>(garbage_lists_);
+    auto& lists = std::get<GarbageListsPtr<Target>>(garbage_lists_);
     auto no_garbage = true;
     for (size_t i = 0, pos = dist(rand); i < thread_num_; ++i) {
       if (++pos >= thread_num_) {
@@ -630,6 +619,14 @@ class EpochBasedGC
     }
     return no_garbage;
   }
+
+  /*##########################################################################*
+   * Static assertions
+   *##########################################################################*/
+
+  static_assert(
+      !component::HasDuplicateTargets<DBGROUP_MEMORY_EPOCH_BASED_GC_GARBAGE_TYPES>(),
+      "GC targets must not be duplicated, including `DefaultTarget` and `Page512`-`Page64Ki`.");
 
   /*##########################################################################*
    * Internal member variables
@@ -657,8 +654,7 @@ class EpochBasedGC
   std::atomic_bool running_{};
 
   /// @brief A tuple containing the garbage lists of each GC target.
-  decltype(ConvToTuple<DBGROUP_MEMORY_EPOCH_BASED_GC_GARBAGE_TYPES>()) garbage_lists_ =
-      ConvToTuple<DBGROUP_MEMORY_EPOCH_BASED_GC_GARBAGE_TYPES>();
+  GarbageListsTuple<DBGROUP_MEMORY_EPOCH_BASED_GC_GARBAGE_TYPES> garbage_lists_{};
 };
 
 /**
@@ -686,8 +682,8 @@ class [[deprecated("Use EpochBasedGC<GCTargets...>::Builder instead.")]] Builder
   constexpr Builder(const Builder&) = default;
   constexpr Builder(Builder&&) noexcept = default;
 
-  constexpr Builder& operator=(const Builder&) = default;
-  constexpr Builder& operator=(Builder&&) noexcept = default;
+  constexpr auto operator=(const Builder&) -> Builder& = default;
+  constexpr auto operator=(Builder&&) noexcept -> Builder& = default;
 
   /*##########################################################################*
    * Public destructor
@@ -703,6 +699,7 @@ class [[deprecated("Use EpochBasedGC<GCTargets...>::Builder instead.")]] Builder
    * @brief Construct an object using the set parameters.
    *
    * @return The @c std::unique_ptr of an object.
+   * @exception `std::invalid_argument` if the number of cleaner threads is zero.
    */
   [[nodiscard]]
   auto

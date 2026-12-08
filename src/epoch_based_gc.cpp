@@ -54,4 +54,10 @@ ThrowThreadIDOutOfRange()
       "EpochBasedGC: The thread ID exceeded the maximum number of threads at construction."};
 }
 
+void
+ThrowNoGCThreads()
+{
+  throw std::invalid_argument{"EpochBasedGC: The number of cleaner threads must be positive."};
+}
+
 }  // namespace dbgroup::memory::component
