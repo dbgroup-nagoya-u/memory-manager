@@ -56,13 +56,13 @@ class alignas(kCacheLineSize) ListHolder
   ListHolder()
   {
     auto* const glist = new GarbageList{};
-    cl_glist_.store(glist, kRelease);
-    gc_glist_.store(reinterpret_cast<uintptr_t>(glist), kRelease);
+    cl_glist_.store(glist, kRelaxed);
+    gc_glist_.store(reinterpret_cast<uintptr_t>(glist), kRelaxed);
 
     if constexpr (Target::kReusePages) {
       auto* const rlist = new ReuseList{};
-      cl_rlist_.store(rlist, kRelease);
-      gc_rlist_.store(reinterpret_cast<uintptr_t>(rlist), kRelease);
+      cl_rlist_.store(rlist, kRelaxed);
+      gc_rlist_.store(reinterpret_cast<uintptr_t>(rlist), kRelaxed);
     }
   }
 
