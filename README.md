@@ -23,7 +23,9 @@ This repository is an open source implementation of epoch-based garbage collecti
 ### Prerequisites
 
 ```bash
-sudo apt update && sudo apt install -y build-essential cmake
+sudo apt update && sudo apt install -y \
+  build-essential \
+  cmake
 ```
 
 ### Build Options
@@ -43,18 +45,17 @@ sudo apt update && sudo apt install -y build-essential cmake
 ### Build and Run Unit Tests
 
 ```bash
-mkdir build && cd build
-cmake .. \
+cmake -S . -B build/release \
   -DCMAKE_BUILD_TYPE=Release \
   -DMEMORY_MANAGER_BUILD_TESTS=ON
-cmake --build . --parallel --config Release
-ctest -C Release
+cmake --build build/release --parallel
+ctest --test-dir build/release
 ```
 
 GCC's ThreadSanitizer may abort with "unexpected memory mapping" under address space layout randomization. In this case, use Clang 18 or later, or run unit tests as follows.
 
 ```bash
-setarch $(uname -m) -R ctest -C Release
+setarch $(uname -m) -R ctest --test-dir build/release
 ```
 
 ## Usage
@@ -359,6 +360,6 @@ struct alignas(64) AlignedTarget : public ::dbgroup::memory::DefaultTarget {
 
 ## Acknowledgments
 
-This work is based on results from project JPNP16007 commissioned by the New Energy and Industrial Technology Development Organization (NEDO), and it was supported partially by KAKENHI (JP16H01722, JP20K19804, JP21H03555, and JP22H03594).
+This work is based on results from project JPNP16007 commissioned by the New Energy and Industrial Technology Development Organization (NEDO), and it was supported partially by KAKENHI (JP16H01722, JP20K19804, JP21H03555, JP22H03594, and JP25K21206).
 
 We used Claude, a generative AI model developed by Anthropic, to assist with development tasks such as debugging.
