@@ -347,11 +347,14 @@ class EpochBasedGC
         auto min_epoch = epoch_manager_.GetMinEpoch();
         while (true) {
           wake_time += gc_interval_;
+          // check the flag before clearing garbage; otherwise, this thread may
+          // miss garbage added between the check of each list and that of the flag
+          const auto running = running_.load(kAcquire);
           if (const auto new_min = epoch_manager_.GetMinEpoch(); new_min != min_epoch) {
             min_epoch = new_min;
             const auto no_garbage =
                 ClearGarbage<DBGROUP_MEMORY_EPOCH_BASED_GC_GARBAGE_TYPES>(min_epoch);
-            if (!running_.load(kRelaxed) && no_garbage) break;
+            if (!running && no_garbage) break;
           }
           std::this_thread::sleep_until(wake_time);
         }
@@ -375,7 +378,7 @@ class EpochBasedGC
     if (!running_.load(kRelaxed)) return false;
 
     // wait all the cleaner threads return
-    running_.store(false, kRelaxed);
+    running_.store(false, kRelease);
     for (auto& t : cleaner_threads_) {
       t.join();
     }

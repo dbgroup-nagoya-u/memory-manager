@@ -342,6 +342,39 @@ TEST_F(  //
 
 TEST_F(  //
     EpochBasedGCFixture,
+    StopGCReleaseGarbageAddedDuringCleaning)
+{
+  constexpr std::chrono::milliseconds kStopTime{20};
+  gc_ = GCBuilder{}.SetGCInterval(kGCInterval).SetGCThreadNum(1).Build();
+
+  // stall the cleaner thread while it is releasing the first garbage
+  std::promise<void> stalled{};
+  std::promise<void> resume{};
+  auto stall = [&stalled, resumed = resume.get_future().share()](const Target* target) {
+    stalled.set_value();
+    resumed.wait();
+    delete target;
+  };
+  gc_->AddGarbage<SharedPtrTarget>(new std::shared_ptr<Target>{new Target{0}, stall});
+  stalled.get_future().wait();
+
+  // the cleaner thread has already checked the end of the garbage list
+  auto* target_shared = new std::shared_ptr<Target>{new Target{1}};
+  const std::weak_ptr<Target> target_weak = *target_shared;
+  gc_->AddGarbage<SharedPtrTarget>(target_shared);
+
+  // resume the cleaner thread after `StopGC` is called
+  std::thread resumer{[&] {
+    std::this_thread::sleep_for(kStopTime);
+    resume.set_value();
+  }};
+  gc_->StopGC();
+  resumer.join();
+  EXPECT_TRUE(target_weak.expired());
+}
+
+TEST_F(  //
+    EpochBasedGCFixture,
     CreateEpochGuardWithSingleThreadProtectGarbage)
 {
   VerifyCreateEpochGuard(1);
