@@ -24,6 +24,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <future>
 #include <latch>
 #include <memory>
@@ -371,6 +372,26 @@ TEST_F(  //
   gc_->StopGC();
   resumer.join();
   EXPECT_TRUE(target_weak.expired());
+}
+
+TEST_F(  //
+    EpochBasedGCFixture,
+    StopGCReleaseGarbageAddedByDestructors)
+{
+  constexpr size_t kGarbageNum = 10;
+  gc_ = GCBuilder{}.SetGCInterval(kGCInterval).SetGCThreadNum(1).Build();
+
+  // each garbage instance adds the next one when a cleaner thread destructs it
+  size_t released_num = 0;
+  std::function<void(const Target*)> add_next = [&](const Target* target) {
+    delete target;
+    if (++released_num >= kGarbageNum) return;
+    gc_->AddGarbage<SharedPtrTarget>(new std::shared_ptr<Target>{new Target{0}, add_next});
+  };
+  gc_->AddGarbage<SharedPtrTarget>(new std::shared_ptr<Target>{new Target{0}, add_next});
+
+  gc_->StopGC();
+  EXPECT_EQ(released_num, kGarbageNum);
 }
 
 TEST_F(  //

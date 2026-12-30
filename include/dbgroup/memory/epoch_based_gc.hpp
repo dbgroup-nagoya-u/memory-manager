@@ -354,7 +354,12 @@ class EpochBasedGC
             min_epoch = new_min;
             const auto no_garbage =
                 ClearGarbage<DBGROUP_MEMORY_EPOCH_BASED_GC_GARBAGE_TYPES>(min_epoch);
-            if (!running && no_garbage) break;
+            // check all the lists again before stopping because destructors may
+            // have added garbage into the lists already checked in the first pass
+            if (!running && no_garbage
+                && ClearGarbage<DBGROUP_MEMORY_EPOCH_BASED_GC_GARBAGE_TYPES>(min_epoch)) {
+              break;
+            }
           }
           std::this_thread::sleep_until(wake_time);
         }
